@@ -264,6 +264,16 @@ def pull_noon_odds(refresh=False):
             old = LIVE / f"{e['id']}_early.json"
             if old.exists():
                 old.replace(LIVE / 'noon' / old.name)
+    else:
+        # A snapshot from before 11:30 AM today (a stray run: GitHub's backup started picks at 2:31 AM Dec 1 and 9:18 AM
+        # Dec 2) is not the noon line. Once it's 11:30, set it aside in odds_live/stray/ and take the real one.
+        cut = now.astimezone(ET).replace(hour=11, minute=30, second=0, microsecond=0)
+        if now >= cut:
+            for e in events:
+                old = LIVE / f"{e['id']}_early.json"
+                if old.exists() and dt.datetime.fromisoformat(json.loads(old.read_text())['timestamp'].replace('Z', '+00:00')) < cut:
+                    (LIVE / 'stray').mkdir(exist_ok=True)
+                    old.replace(LIVE / 'stray' / old.name)
     saved = snapshot(api, events, 'early')
     parse_live()
     return f'{len(events)} games, {saved} new snapshots{" (lines refreshed " + now.astimezone(ET).strftime("%-I:%M %p") + ")" if refresh else ""}, credits left {api.remaining}'
@@ -1097,6 +1107,9 @@ def main():
             else:
                 days = [dt.date.fromisoformat(args.date) if args.date else stamp.date()]
             prev = json.loads((paths.site / 'picks.json').read_text()) if (paths.site / 'picks.json').exists() else {}
+            if args.if_missing and not 11 <= stamp.hour < 18:
+                print(f'{days[0]}: backup run at {stamp:%-I:%M %p} ET is outside 11 AM-6 PM; does nothing')
+                return
             if args.if_missing and prev.get('date') == str(days[0]) and prev.get('status') == 'ok':
                 print(f'{days[0]}: picks already ran at {prev.get("updated")}; backup run does nothing')
                 return

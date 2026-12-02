@@ -8,8 +8,8 @@ name: daily
 
 on:
   schedule:
-    - cron: '0 17 * * *'                # picks (backup; the Worker starts it at 12:00 PM ET)
-    - cron: '0 13 * * *'                 # results (backup; the Worker starts it at 9:00 AM ET)
+    - cron: '30 17 * * *'               # picks (backup; the Worker starts it at 12:00 PM ET)
+    - cron: '30 14 * * *'               # results (backup; the Worker starts it at 9:00 AM ET)
   workflow_dispatch:
     inputs:
       mode:
@@ -60,12 +60,21 @@ jobs:
         working-directory: .
         run: |
           if [ -n "${{ inputs.mode }}" ]; then m="${{ inputs.mode }}"
-          elif [ "${{ github.event.schedule }}" = "0 17 * * *" ]; then m=picks
-          elif [ "${{ github.event.schedule }}" = "0 13 * * *" ]; then m=results
+          elif [ "${{ github.event.schedule }}" = "30 17 * * *" ]; then m=picks
+          elif [ "${{ github.event.schedule }}" = "30 14 * * *" ]; then m=results
           else m=close; fi
+          # GitHub's backup can start many hours late (Dec 1 picks ran at 2:31 AM, Dec 2 at 9:18 AM; a results backup
+          # posted the morning update at 6:39 AM). A backup only acts inside its own window (ET), otherwise does nothing.
+          h=$(date +%-H)
+          if [ "${{ github.event_name }}" = schedule ]; then
+            if [ $m = picks ] && { [ $h -lt 12 ] || [ $h -ge 18 ]; }; then echo "picks backup at $h:xx ET is outside 12-6 PM"; m=skip; fi
+            if [ $m = results ] && { [ $h -lt 9 ] || [ $h -ge 14 ]; }; then echo "results backup at $h:xx ET is outside 9 AM-2 PM"; m=skip; fi
+          fi
           echo "mode=$m" >> "$GITHUB_OUTPUT"; echo "Running: $m"
       - uses: actions/checkout@v4
+        if: steps.mode.outputs.mode != 'skip'
       - uses: actions/setup-python@v5
+        if: steps.mode.outputs.mode != 'skip'
         with:
           python-version: '3.11'
           cache: pip
@@ -73,14 +82,17 @@ jobs:
         if: steps.mode.outputs.mode == 'picks'
         with: { distribution: temurin, java-version: '17' }
       - uses: actions/setup-node@v4
+        if: steps.mode.outputs.mode != 'skip'
         with: { node-version: '20' }
-      - run: pip install -q -r ../requirements.txt
+      - if: steps.mode.outputs.mode != 'skip'
+        run: pip install -q -r ../requirements.txt
       - name: Build features from the box scores
-        if: steps.mode.outputs.mode != 'close' && steps.mode.outputs.mode != 'announce' && steps.mode.outputs.mode != 'xauth' && steps.mode.outputs.mode != 'xcheck' && steps.mode.outputs.mode != 'remove' && steps.mode.outputs.mode != 'clv'
+        if: steps.mode.outputs.mode != 'skip' && steps.mode.outputs.mode != 'close' && steps.mode.outputs.mode != 'announce' && steps.mode.outputs.mode != 'xauth' && steps.mode.outputs.mode != 'xcheck' && steps.mode.outputs.mode != 'remove' && steps.mode.outputs.mode != 'clv'
         run: |
           python build_features.py > /dev/null
           python injury_reports.py > /dev/null       # data/noon_injuries.parquet: who was on each game's report (teammates returning)
       - name: Run the pipeline
+        if: steps.mode.outputs.mode != 'skip'
         env:
           ANNOUNCE: ${{ inputs.args }}            # announce mode: the post's text (read by post_x.py, never put on a command line)
           OVERRIDE: ${{ inputs.override }}        # picks: status overrides (read by daily_pipeline.py --set)
@@ -94,7 +106,7 @@ jobs:
           elif [ "${{ steps.mode.outputs.mode }}" = picks ]; then python daily_pipeline.py picks $BACKUP ${{ inputs.args }}
           else python daily_pipeline.py ${{ steps.mode.outputs.mode }} ${{ inputs.args }}; fi
       - name: Save the day's data
-        if: always()
+        if: always() && steps.mode.outputs.mode != 'skip'
         working-directory: .
         run: |
           git config user.name "belch-bets-bot"
