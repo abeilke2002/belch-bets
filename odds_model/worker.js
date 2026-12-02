@@ -51,7 +51,9 @@ export default {
     let mode = controller.cron.startsWith('0 ') && ny.minute === 0 ? { 9: 'results', 12: 'picks' }[ny.hour] : null, args = '';
     // Closing-line runs are off (free Odds API plan: credits go to the noon pull). Set CLOSE_LINES = true to bring them back.
     if (CLOSE_LINES && !mode && controller.cron.startsWith('*/15')) mode = (await closeDue(env, at)) ? 'close' : null;
-    if (!mode && controller.cron.startsWith('*/10') && ny.hour >= 12 && ny.hour < 16 && await lateReport(env, at, ny))
+    // not before 12:10: at 12:00 the noon run is just starting, and a stray morning run's picks.json (no report yet)
+    // would start a second picks run alongside it (Dec 1 and Dec 2: two runs, double the credits)
+    if (!mode && controller.cron.startsWith('*/10') && (ny.hour > 12 || ny.minute >= 10) && ny.hour >= 12 && ny.hour < 16 && await lateReport(env, at, ny))
       [mode, args] = ['picks', '--late-report'];
     if (!mode) return;
     const r = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/${WORKFLOW}/dispatches`, {
