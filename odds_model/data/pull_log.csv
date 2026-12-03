@@ -14572,3 +14572,7 @@ logged_at,path,date_param,status,cost,remaining
 2026-12-02T12:01:28,/sports/basketball_nba/events/f25c768a00d5a173b1e5e22a7176427c/odds,,200,3,419
 2026-12-02T12:01:29,/sports/basketball_nba/events/be2d10da3652e53c2cbb8a42c29a9e3e/odds,,200,3,416
 2026-12-02T12:01:29,/sports/basketball_nba/events/5766d2e354a9bec31d848846edcf899e/odds,,200,3,413
+2026-12-03T12:01:24,/sports/basketball_nba/events,,200,0,380
+2026-12-03T12:01:24,/sports/basketball_nba/events/8710b631f69438db26a552b01d05929e/odds,,200,3,377
+2026-12-03T12:01:25,/sports/basketball_nba/events/3501807d08043d51846c1b0560635af4/odds,,200,3,374
+2026-12-03T12:01:25,/sports/basketball_nba/events/c2d0bca6e7481862bbe33b6af92850ed/odds,,200,3,371
