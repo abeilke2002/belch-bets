@@ -9,8 +9,9 @@ Credentials (GitHub secrets), either kind; without them nothing is posted:
     new X_REFRESH_TOKEN secret (re-authorising) takes precedence over the saved one.
   OAuth 1.0a: X_API_KEY, X_API_SECRET, X_ACCESS_TOKEN, X_ACCESS_SECRET.
 Noon: one post per model, each bet as player, side, line and sportsbook (no projections or records); a model with no
-bets gets a short "No bets today" post saying why. 9 AM: one model update with each
-model's units last night and on the season, and all models together (the site's ledger, so the two agree). Each post goes out once (data/live/x_posted.json); nothing on days without games; the
+bets gets a short "No bets today" post saying why. 9 AM: the month card image (month_card.py: the month's calendar of
+nightly profit at $100 a unit, last night called out) with last night, the month, earlier months and the season as text
+(the site's ledger, so the two agree). Each post goes out once (data/live/x_posted.json); nothing on days without games; the
 update only once the night's bets are all settled; text only, no site link (the site is private, and a link costs more per post).
 
     python post_x.py --dry-run       # print what today's posts would say
@@ -104,8 +105,46 @@ def night(site, market=None):
     return bets if bets and all(b.get('result') in SETTLED for b in bets) else []
 
 
+def xlen(text):
+    """Length as X counts it: Latin and common punctuation 1, everything else (e.g. the minus sign) 2."""
+    one = lambda o: o <= 0x10FF or 0x2000 <= o <= 0x200D or 0x2010 <= o <= 0x201F or 0x2032 <= o <= 0x2037
+    return sum(1 if one(ord(ch)) else 2 for ch in text)
+
+
 def update_text(site):
-    """The 9 AM model update: each model's units last night (or 'no bets') and on the season, then all models."""
+    """The 9 AM post's text, under the month card (month_card.py): last night, this month, then each earlier month and
+    the season, at $100 a unit like the card. Oldest months drop first if it runs long."""
+    import calendar
+    import month_card as MC
+    led = [b for b in site_ledger_of(site) if b['date'] <= site['date'] and b.get('result') in SETTLED]
+    line = lambda bets: (lambda s: f"{MC.record(s)} · {MC.money(s['profit'])} · {MC.units(s['units'])}")(MC.summary(bets))
+    d, month = date.fromisoformat(site['date']), site['date'][:7]
+    head = [f"The Noon Line · Model update · {day_label(site['date'])}", '',
+            f"Last night: {line([b for b in led if b['date'] == site['date']])}",
+            f"{calendar.month_name[d.month]}: {line([b for b in led if b['date'][:7] == month])}"]
+    months = sorted({b['date'][:7] for b in led if b['date'][:7] < month})
+    prev = [f"{calendar.month_abbr[int(m[5:])]}: {line([b for b in led if b['date'][:7] == m])}" for m in months]
+    season = f"Season: {line(led)}" if prev else None
+    while True:
+        body = head + ([''] + prev if prev else []) + ([season] if season else []) + ['', TAGS_RESULTS]
+        text = '\n'.join(body)
+        if xlen(text) <= LIMIT or not prev:
+            return text
+        prev = prev[1:]
+
+
+def month_card(site):
+    """The month card PNG for the page day (last night), or None if it can't be drawn (the post goes out as text)."""
+    try:
+        import month_card as MC
+        return MC.render(site_ledger_of(site), site['date'])
+    except Exception as e:
+        print(f'X: month card failed ({type(e).__name__}: {e})', flush=True)
+        return None
+
+
+def update_text_v1(site):
+    """(Before Dec 2026) The 9 AM model update: each model's units last night (or 'no bets') and on the season, then all models."""
     led = [b for b in site_ledger_of(site) if b['date'] <= site['date'] and b.get('result') in SETTLED]
     u = lambda bets: units(sum(b['units'] or 0 for b in bets))
     lines = []
@@ -286,7 +325,7 @@ def post_results(site):
     if 'results:' + site['date'] in done or any(f"results:{site['date']}:{m}" in done for m, _ in MODELS):
         out = [f"X: already posted results for {site['date']}"]            # the old per-model results format
     elif night(site):
-        out = [post_once('update:' + site['date'], update_text(site))]
+        out = [post_once('update:' + site['date'], update_text(site), image=month_card(site))]
     else:
         out = ['X: no settled bets for that night, nothing posted']
     return '; '.join(out)
@@ -319,5 +358,9 @@ if __name__ == '__main__':
     elif '--dry-run' in sys.argv:
         print(picks_text(site), '\n=====')
         print(update_text(site) if night(site) else 'update: nothing settled for that night', '\n---')
+        if night(site):
+            (DATA / 'x_cards').mkdir(exist_ok=True)
+            (DATA / 'x_cards' / 'month.png').write_bytes(month_card(site) or b'')
+            print('month card:', DATA / 'x_cards' / 'month.png')
     else:
         print(post_picks(site))

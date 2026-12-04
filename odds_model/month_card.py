@@ -1,0 +1,203 @@
+"""The 9 AM X post's image: the month so far as a calendar, every night's profit at $100 a unit, last night called out.
+
+    python month_card.py                    # the latest settled night's month -> data/x_cards/month.png
+    python month_card.py 2026-11-30 out.png # any night
+
+1080x1350 PNG (4:5, shown whole in the X timeline), the site's dark theme, drawn with matplotlib from the site's ledger
+(record.site_ledger in picks.json, so it matches the site). Profit is units x $100: a 1.5u bet risks $150.
+Header: month record, profit and return per dollar risked; then last night; then the calendar (past nights with no
+bets show a dash, nights still to come are empty outlines); then each model's month.
+"""
+import calendar
+import json
+import sys
+from datetime import date
+
+import matplotlib
+
+matplotlib.use('Agg')
+import matplotlib.pyplot as plt  # noqa: E402
+from matplotlib.patches import FancyBboxPatch  # noqa: E402
+
+from config import DATA  # noqa: E402
+
+UNIT = 100                                                    # dollars per unit
+BG, PANEL, LINE = '#0b0d10', '#14181e', '#262d37'
+INK, INK2, MUTED = '#eceef1', '#b9c0ca', '#6f7986'
+ACCENT, WIN, LOSS = '#e8a35c', '#4cc38a', '#ee6d64'
+WIN_BG, LOSS_BG, EVEN_BG = '#12301f', '#3a1719', '#1b2027'
+COLOR = {'points': '#e8a35c', 'rebounds': '#5fa8f0', 'assists': '#b58cf2'}
+MODELS = [('points', 'Points'), ('rebounds', 'Rebounds'), ('assists', 'Assists')]
+SETTLED = ('win', 'loss', 'push', 'void')
+W, H, DPI = 1080, 1350, 200
+M = 56                                                        # side margin, px
+plt.rcParams['font.family'] = 'DejaVu Sans'
+
+
+def units(v):
+    v = round(v, 1) + 0.0                                     # no '-0.0u'
+    return f"{'+' if v > 0 else '−' if v < 0 else ''}{abs(v):.1f}u"
+
+
+def money(v, sign=True):
+    v = round(v)
+    s = f"${abs(v):,}"
+    return (('+' if v > 0 else '−' if v < 0 else '') + s) if sign else s
+
+
+def summary(bets):
+    """Record (W-L-P), profit in dollars, return per dollar risked."""
+    w = sum(b['result'] == 'win' for b in bets)
+    l = sum(b['result'] == 'loss' for b in bets)
+    p = sum(b['result'] == 'push' for b in bets)
+    units = sum(b.get('units') or 0 for b in bets)
+    risked = sum(b.get('stake') or 1 for b in bets if b['result'] in ('win', 'loss'))
+    return {'w': w, 'l': l, 'p': p, 'n': len(bets), 'profit': units * UNIT, 'units': units, 'roi': units / risked if risked else 0.0}
+
+
+def record(s):
+    return f"{s['w']}-{s['l']}" + (f"-{s['p']}" if s['p'] else '')
+
+
+class Card:
+    def __init__(self):
+        self.fig = plt.figure(figsize=(W / DPI, H / DPI), dpi=DPI, facecolor=BG)
+
+    def text(self, x, y, s, size, color=INK, weight='normal', ha='left', va='baseline'):
+        """Text at pixel (x, y) from the top-left; size in px."""
+        return self.fig.text(x / W, 1 - y / H, s, fontsize=size * 72 / DPI, color=color, weight=weight, ha=ha, va=va)
+
+    def width(self, artist):
+        """An artist's drawn width in px."""
+        return artist.get_window_extent(self.fig.canvas.get_renderer()).width
+
+    def box(self, x, y, w, h, fill, edge=None, lw=0, r=14, z=1):
+        self.fig.patches.append(FancyBboxPatch((x / W, 1 - (y + h) / H), w / W, h / H, transform=self.fig.transFigure,
+                                               boxstyle=f'round,pad=0,rounding_size={r / W}', mutation_aspect=W / H,
+                                               facecolor=fill, edgecolor=edge or fill, linewidth=lw, zorder=z))
+
+    def png(self, path=None):
+        import io
+        buf = io.BytesIO()
+        self.fig.savefig(buf, format='png', dpi=DPI, facecolor=BG)
+        plt.close(self.fig)
+        if path:
+            open(path, 'wb').write(buf.getvalue())
+        return buf.getvalue()
+
+
+def render(ledger, night, path=None):
+    """PNG bytes for the month containing `night` (YYYY-MM-DD), with `night` as last night."""
+    d0 = date.fromisoformat(night)
+    month = [b for b in ledger if b['date'][:7] == night[:7] and b['date'] <= night and b.get('result') in SETTLED]
+    by_day = {}
+    for b in month:
+        by_day.setdefault(b['date'], []).append(b)
+    c = Card()
+
+    # header
+    c.text(M, 74, 'THE NOON LINE', 22, ACCENT, 'bold')
+    c.text(W - M, 74, 'NBA player props', 22, MUTED, ha='right')
+    c.text(M, 150, calendar.month_name[d0.month].upper(), 64, INK, 'bold')
+    c.text(W - M, 150, str(d0.year), 40, MUTED, ha='right')
+
+    # month numbers
+    s = summary(month)
+    tone = WIN if s['profit'] > 0 else LOSS if s['profit'] < 0 else INK
+    cols = [('Record', record(s), INK), ('Profit', money(s['profit']), tone), ('Units', units(s['units']), tone),
+            ('Return', f"{s['roi'] * 100:+.1f}%", WIN if s['roi'] > 0 else LOSS if s['roi'] < 0 else INK)]
+    cw = (W - 2 * M) / 4
+    for i, (lab, val, col) in enumerate(cols):
+        c.text(M + i * cw, 214, lab, 24, MUTED)
+        c.text(M + i * cw, 266, val, 44, col, 'bold')
+
+    # last night
+    y = 300
+    c.box(M, y, W - 2 * M, 96, PANEL, ACCENT, 1.6, r=18)
+    ln = by_day.get(night, [])
+    c.text(M + 28, y + 40, 'LAST NIGHT', 20, ACCENT, 'bold')
+    c.text(M + 28, y + 76, f"{d0:%a %b} {d0.day}", 26, INK2)
+    if ln:
+        t = summary(ln)
+        a = c.text(W - M - 28, y + 64, money(t['profit']), 46, WIN if t['profit'] > 0 else LOSS if t['profit'] < 0 else INK, 'bold', ha='right')
+        b = c.text(W - M - 28 - c.width(a) - 28, y + 64, units(t['units']), 34, INK2, 'bold', ha='right')
+        c.text(W - M - 28 - c.width(a) - 28 - c.width(b) - 28, y + 64, record(t), 34, INK2, 'bold', ha='right')
+    else:
+        c.text(W - M - 28, y + 64, 'No bets', 34, INK2, ha='right')
+
+    # calendar
+    top = 452
+    gap = 10
+    cell = (W - 2 * M - 6 * gap) / 7
+    for i, dname in enumerate('SMTWTFS'):
+        c.text(M + i * (cell + gap) + cell / 2, top, dname, 22, MUTED, ha='center')
+    weeks = calendar.Calendar(firstweekday=6).monthdayscalendar(d0.year, d0.month)
+    ch = min(cell, (1170 - top - 22 - (len(weeks) - 1) * gap) / len(weeks))
+    hi = None
+    for r, week in enumerate(weeks):
+        for k, dd in enumerate(week):
+            if not dd:
+                continue
+            x, yy = M + k * (cell + gap), top + 22 + r * (ch + gap)
+            key = f"{d0.year}-{d0.month:02d}-{dd:02d}"
+            bets = by_day.get(key)
+            if key == night:
+                hi = (x, yy, bets, dd)
+                continue
+            draw_day(c, x, yy, cell, ch, dd, bets, key > night)
+    if hi:                                                    # last night: drawn last, a size up, ringed
+        x, yy, bets, dd = hi
+        g = 7
+        draw_day(c, x - g, yy - g, cell + 2 * g, ch + 2 * g, dd, bets, False, ring=True)
+
+    # each model's month
+    y = 1236
+    c.fig.add_artist(plt.Line2D([M / W, 1 - M / W], [1 - (y - 34) / H] * 2, color=LINE, lw=1, transform=c.fig.transFigure))
+    mw = (W - 2 * M) / 3
+    for i, (m, name) in enumerate(MODELS):
+        t = summary([b for b in month if (b.get('market') or 'points') == m])
+        x = M + i * mw
+        c.box(x, y - 17, 14, 14, COLOR[m], r=3)
+        a = c.text(x + 24, y - 4, name, 22, INK2)
+        if t['n']:
+            c.text(x + 24 + c.width(a) + 12, y - 4, record(t), 20, MUTED)
+        a = c.text(x + 24, y + 32, money(t['profit']) if t['n'] else '—', 26, WIN if t['profit'] > 0 else LOSS if t['profit'] < 0 else INK2, 'bold')
+        if t['n']:
+            c.text(x + 24 + c.width(a) + 12, y + 32, units(t['units']), 20, MUTED)
+    c.text(M, H - 34, '$100 per unit · every bet from the noon run, graded the next morning', 18, MUTED)
+    return c.png(path)
+
+
+def draw_day(c, x, y, w, h, dd, bets, future, ring=False):
+    if future:
+        c.box(x, y, w, h, BG, LINE, 1.2)
+        c.text(x + 14, y + 30, str(dd), 20, MUTED)
+        return
+    if not bets:
+        c.box(x, y, w, h, EVEN_BG)
+        c.text(x + 14, y + 30, str(dd), 20, MUTED)
+        c.text(x + w / 2, y + h * 0.7, '—', 24, MUTED, ha='center')
+        return
+    t = summary(bets)
+    col, fill = (WIN, WIN_BG) if t['profit'] > 0.5 else (LOSS, LOSS_BG) if t['profit'] < -0.5 else (INK2, EVEN_BG)
+    c.box(x, y, w, h, fill, ACCENT if ring else None, 3.2 if ring else 0, z=3 if ring else 1)
+    big = 1.18 if ring else 1.0
+    c.text(x + 14, y + 30 * big, str(dd), 20 * big, INK2 if not ring else INK, 'bold' if ring else 'normal')
+    c.text(x + w / 2, y + h * 0.66, money(t['profit']), (25 if len(money(t['profit'])) <= 5 else 22) * big, col, 'bold', ha='center')
+    c.text(x + w / 2, y + h * 0.66 + 30 * big, f"{record(t)} · {units(t['units'])}", 16 * big, INK2, ha='center')
+
+
+def latest_night(ledger):
+    days = sorted({b['date'] for b in ledger if b.get('result') in SETTLED})
+    return days[-1] if days else None
+
+
+if __name__ == '__main__':
+    site = json.loads((DATA / 'site' / 'picks.json').read_text())
+    led = (site.get('record') or {}).get('site_ledger') or (site.get('record') or {}).get('ledger', [])
+    night = sys.argv[1] if len(sys.argv) > 1 else latest_night(led)
+    out = sys.argv[2] if len(sys.argv) > 2 else str(DATA / 'x_cards' / 'month.png')
+    from pathlib import Path
+    Path(out).parent.mkdir(parents=True, exist_ok=True)
+    render(led, night, out)
+    print(out)
