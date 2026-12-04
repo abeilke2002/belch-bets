@@ -98,35 +98,37 @@ def render(ledger, night, path=None):
     # header
     c.text(M, 74, 'THE NOON LINE', 22, ACCENT, 'bold')
     c.text(W - M, 74, 'Assumes $100 per unit', 22, MUTED, ha='right')
-    c.text(M, 150, calendar.month_name[d0.month].upper(), 64, INK, 'bold')
-    c.text(W - M, 150, str(d0.year), 40, MUTED, ha='right')
+    a = c.text(M, 140, calendar.month_name[d0.month].upper(), 50, INK, 'bold')
+    c.text(M + c.width(a) + 18, 140, str(d0.year), 50, MUTED)
 
-    # month numbers
+    # the month: profit is the headline; record, units and return beside it
     s = summary(month)
     tone = WIN if s['profit'] > 0 else LOSS if s['profit'] < 0 else INK
-    cols = [('Record', record(s), INK), ('Profit', money(s['profit']), tone), ('Units', units(s['units']), tone),
-            ('Return', f"{s['roi'] * 100:+.1f}%", WIN if s['roi'] > 0 else LOSS if s['roi'] < 0 else INK)]
-    cw = (W - 2 * M) / 4
-    for i, (lab, val, col) in enumerate(cols):
-        c.text(M + i * cw, 214, lab, 24, MUTED)
-        c.text(M + i * cw, 266, val, 44, col, 'bold')
+    c.text(M, 196, 'Month profit', 24, MUTED)
+    c.text(M - 4, 300, money(s['profit']), 104, tone, 'bold')
+    x0, x1 = 660, W - M
+    for i, (lab, val, col) in enumerate([('Record', record(s), INK), ('Units', units(s['units']), tone),
+                                         ('Return', f"{s['roi'] * 100:+.1f}%", WIN if s['roi'] > 0 else LOSS if s['roi'] < 0 else INK)]):
+        yy = 210 + i * 44
+        c.text(x0, yy, lab, 24, MUTED)
+        c.text(x1, yy, val, 30, col, 'bold', ha='right')
 
-    # last night
-    y = 300
-    c.box(M, y, W - 2 * M, 96, PANEL, ACCENT, 1.6, r=18)
+    # last night: one quieter line
+    y = 334
+    c.box(M, y, W - 2 * M, 70, PANEL, LINE, 1.2, r=16)
     ln = by_day.get(night, [])
-    c.text(M + 28, y + 40, 'LAST NIGHT', 20, ACCENT, 'bold')
-    c.text(M + 28, y + 76, f"{d0:%a %b} {d0.day}", 26, INK2)
+    a = c.text(M + 24, y + 45, 'LAST NIGHT', 20, ACCENT, 'bold')
+    c.text(M + 24 + c.width(a) + 14, y + 45, f"{d0:%a %b} {d0.day}", 22, INK2)
     if ln:
         t = summary(ln)
-        a = c.text(W - M - 28, y + 64, money(t['profit']), 46, WIN if t['profit'] > 0 else LOSS if t['profit'] < 0 else INK, 'bold', ha='right')
-        b = c.text(W - M - 28 - c.width(a) - 28, y + 64, units(t['units']), 34, INK2, 'bold', ha='right')
-        c.text(W - M - 28 - c.width(a) - 28 - c.width(b) - 28, y + 64, record(t), 34, INK2, 'bold', ha='right')
+        a = c.text(W - M - 24, y + 46, money(t['profit']), 30, WIN if t['profit'] > 0 else LOSS if t['profit'] < 0 else INK, 'bold', ha='right')
+        b = c.text(W - M - 24 - c.width(a) - 22, y + 46, units(t['units']), 26, INK2, ha='right')
+        c.text(W - M - 24 - c.width(a) - 22 - c.width(b) - 22, y + 46, record(t), 26, INK2, ha='right')
     else:
-        c.text(W - M - 28, y + 64, 'No bets', 34, INK2, ha='right')
+        c.text(W - M - 24, y + 46, 'No bets', 26, INK2, ha='right')
 
     # calendar
-    top = 452
+    top = 456
     gap = 10
     cell = (W - 2 * M - 6 * gap) / 7
     for i, dname in enumerate('SMTWTFS'):
