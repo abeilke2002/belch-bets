@@ -97,7 +97,7 @@ def render(ledger, night, path=None):
 
     # header
     c.text(M, 74, 'THE NOON LINE', 22, ACCENT, 'bold')
-    c.text(W - M, 74, 'NBA player props', 22, MUTED, ha='right')
+    c.text(W - M, 74, 'Assumes $100 per unit', 22, MUTED, ha='right')
     c.text(M, 150, calendar.month_name[d0.month].upper(), 64, INK, 'bold')
     c.text(W - M, 150, str(d0.year), 40, MUTED, ha='right')
 
@@ -164,7 +164,7 @@ def render(ledger, night, path=None):
         a = c.text(x + 24, y + 32, money(t['profit']) if t['n'] else '—', 26, WIN if t['profit'] > 0 else LOSS if t['profit'] < 0 else INK2, 'bold')
         if t['n']:
             c.text(x + 24 + c.width(a) + 12, y + 32, units(t['units']), 20, MUTED)
-    c.text(M, H - 34, '$100 per unit · every bet from the noon run, graded the next morning', 18, MUTED)
+    c.text(M, H - 34, 'NBA player props · every bet from the noon run, graded the next morning', 18, MUTED)
     return c.png(path)
 
 

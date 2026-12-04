@@ -9,9 +9,9 @@ Credentials (GitHub secrets), either kind; without them nothing is posted:
     new X_REFRESH_TOKEN secret (re-authorising) takes precedence over the saved one.
   OAuth 1.0a: X_API_KEY, X_API_SECRET, X_ACCESS_TOKEN, X_ACCESS_SECRET.
 Noon: one post per model, each bet as player, side, line and sportsbook (no projections or records); a model with no
-bets gets a short "No bets today" post saying why. 9 AM: the month card image (month_card.py: the month's calendar of
-nightly profit at $100 a unit, last night called out) with last night, the month, earlier months and the season as text
-(the site's ledger, so the two agree). Each post goes out once (data/live/x_posted.json); nothing on days without games; the
+bets gets a short "No bets today" post saying why. 9 AM: the month card image alone (month_card.py: the month's calendar of
+nightly profit at $100 a unit, last night called out; the site's ledger, so the two agree). Text (last night, the month,
+earlier months, the season) only if the image fails to upload. Each post goes out once (data/live/x_posted.json); nothing on days without games; the
 update only once the night's bets are all settled; text only, no site link (the site is private, and a link costs more per post).
 
     python post_x.py --dry-run       # print what today's posts would say
@@ -272,9 +272,10 @@ def upload_image(png, auth):
         return None
 
 
-def post_once(key, text, image=None):
+def post_once(key, text, image=None, fallback=None):
     """Post `text` (or a list of posts, as a thread) unless `key` was already posted; `image` (PNG bytes, or a list of
-    them, up to 4) goes on the first post when it uploads. Returns a one-line status; never raises (posting must not fail
+    them, up to 4) goes on the first post when it uploads. text '' with an image: the image alone, or `fallback` (text)
+    if the image doesn't upload. Returns a one-line status; never raises (posting must not fail
     a run)."""
     try:
         if not (all(os.environ.get(k) for k in OAUTH2) or all(os.environ.get(k) for k in KEYS)):
@@ -287,7 +288,9 @@ def post_once(key, text, image=None):
         images = [i for i in (image if isinstance(image, list) else [image]) if i][:4]
         media = [m for m in (upload_image(i, auth) for i in images) if m] if images and auth.startswith('Bearer') else []
         for t in ([text] if isinstance(text, str) else text):
-            body = {'text': t, **({'reply': {'in_reply_to_tweet_id': prev}} if prev else {}),
+            if not t and not (media and not prev):      # an image-only post whose image didn't upload: the text instead
+                t = fallback or ''
+            body = {**({'text': t} if t else {}), **({'reply': {'in_reply_to_tweet_id': prev}} if prev else {}),
                     **({'media': {'media_ids': media}} if media and not prev else {})}
             r = requests.post(URL, json=body, timeout=30, headers={'Authorization': auth})
             if r.status_code != 201:
@@ -325,7 +328,7 @@ def post_results(site):
     if 'results:' + site['date'] in done or any(f"results:{site['date']}:{m}" in done for m, _ in MODELS):
         out = [f"X: already posted results for {site['date']}"]            # the old per-model results format
     elif night(site):
-        out = [post_once('update:' + site['date'], update_text(site), image=month_card(site))]
+        out = [post_once('update:' + site['date'], '', image=month_card(site), fallback=update_text(site))]   # the card alone
     else:
         out = ['X: no settled bets for that night, nothing posted']
     return '; '.join(out)
