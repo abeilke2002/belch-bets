@@ -1,10 +1,10 @@
-"""The 9 AM X post's image: the month so far as a calendar, every night's profit at $100 a unit, last night called out.
+"""The 9 AM X post's image: the month so far as a calendar, every night's profit at $50 a unit, last night called out.
 
     python month_card.py                    # the latest settled night's month -> data/x_cards/month.png
     python month_card.py 2026-11-30 out.png # any night
 
 1080x1350 PNG (4:5, shown whole in the X timeline), the site's dark theme, drawn with matplotlib from the site's ledger
-(record.site_ledger in picks.json, so it matches the site). Profit is units x $100: a 1.5u bet risks $150.
+(record.site_ledger in picks.json, so it matches the site). Profit is units x $50: a 1.5u bet risks $75.
 Header: month record, profit and return per dollar risked; then last night; then the calendar (past nights with no
 bets show a dash, nights still to come are empty outlines); then each model's month.
 """
@@ -21,7 +21,7 @@ from matplotlib.patches import FancyBboxPatch  # noqa: E402
 
 from config import DATA  # noqa: E402
 
-UNIT = 100                                                    # dollars per unit
+UNIT = 50                                                     # dollars per unit
 BG, PANEL, LINE = '#0b0d10', '#14181e', '#262d37'
 INK, INK2, MUTED = '#eceef1', '#b9c0ca', '#6f7986'
 ACCENT, WIN, LOSS = '#e8a35c', '#4cc38a', '#ee6d64'
@@ -97,7 +97,7 @@ def render(ledger, night, path=None):
 
     # header
     c.text(M, 74, 'THE NOON LINE', 22, ACCENT, 'bold')
-    c.text(W - M, 74, 'Assumes $100 per unit', 22, MUTED, ha='right')
+    c.text(W - M, 74, 'Assumes $50 per unit', 22, MUTED, ha='right')
     a = c.text(M, 140, calendar.month_name[d0.month].upper(), 50, INK, 'bold')
     c.text(M + c.width(a) + 18, 140, str(d0.year), 50, MUTED)
 

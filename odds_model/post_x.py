@@ -10,7 +10,7 @@ Credentials (GitHub secrets), either kind; without them nothing is posted:
   OAuth 1.0a: X_API_KEY, X_API_SECRET, X_ACCESS_TOKEN, X_ACCESS_SECRET.
 Noon: one post per model, each bet as player, side, line and sportsbook (no projections or records); a model with no
 bets gets a short "No bets today" post saying why. 9 AM: the month card image alone (month_card.py: the month's calendar of
-nightly profit at $100 a unit, last night called out; the site's ledger, so the two agree). Text (last night, the month,
+nightly profit at $50 a unit, last night called out; the site's ledger, so the two agree). Text (last night, the month,
 earlier months, the season) only if the image fails to upload. Each post goes out once (data/live/x_posted.json); nothing on days without games; the
 update only once the night's bets are all settled; text only, no site link (the site is private, and a link costs more per post).
 
@@ -113,7 +113,7 @@ def xlen(text):
 
 def update_text(site):
     """The 9 AM post's text, under the month card (month_card.py): last night, this month, then each earlier month and
-    the season, at $100 a unit like the card. Oldest months drop first if it runs long."""
+    the season, at $50 a unit like the card. Oldest months drop first if it runs long."""
     import calendar
     import month_card as MC
     led = [b for b in site_ledger_of(site) if b['date'] <= site['date'] and b.get('result') in SETTLED]
