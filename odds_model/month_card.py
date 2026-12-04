@@ -115,7 +115,7 @@ def render(ledger, night, path=None):
 
     # last night: one quieter line
     y = 334
-    c.box(M, y, W - 2 * M, 70, PANEL, LINE, 1.2, r=16)
+    c.box(M, y, W - 2 * M, 70, PANEL, ACCENT, 2.4, r=16)
     ln = by_day.get(night, [])
     a = c.text(M + 24, y + 45, 'LAST NIGHT', 20, ACCENT, 'bold')
     c.text(M + 24 + c.width(a) + 14, y + 45, f"{d0:%a %b} {d0.day}", 22, INK2)
