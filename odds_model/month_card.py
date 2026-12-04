@@ -105,7 +105,7 @@ def render(ledger, night, path=None):
     s = summary(month)
     tone = WIN if s['profit'] > 0 else LOSS if s['profit'] < 0 else INK
     c.text(M, 196, 'Month profit', 24, MUTED)
-    c.text(M - 4, 300, money(s['profit']), 104, tone, 'bold')
+    c.text(M - 3, 290, money(s['profit']), 84, tone, 'bold')
     x0, x1 = 660, W - M
     for i, (lab, val, col) in enumerate([('Record', record(s), INK), ('Units', units(s['units']), tone),
                                          ('Return', f"{s['roi'] * 100:+.1f}%", WIN if s['roi'] > 0 else LOSS if s['roi'] < 0 else INK)]):
