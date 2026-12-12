@@ -12683,10 +12683,10 @@
     "book": "BetMGM",
     "edge": 0.0235,
     "stake": 1.0,
-    "result": null,
-    "won": null,
-    "points": null,
-    "units": null,
+    "result": "win",
+    "won": true,
+    "points": 3.0,
+    "units": 1.0,
     "close": null,
     "clv": null
    }
@@ -16324,10 +16324,10 @@
     "book": "BetMGM",
     "edge": 0.0235,
     "stake": 1.0,
-    "result": null,
-    "won": null,
-    "points": null,
-    "units": null,
+    "result": "win",
+    "won": true,
+    "points": 3.0,
+    "units": 1.0,
     "close": null,
     "clv": null,
     "corrected": false
@@ -19986,13 +19986,135 @@
     "book": "BetMGM",
     "edge": 0.0235,
     "stake": 1.0,
-    "result": null,
-    "won": null,
-    "points": null,
-    "units": null,
+    "result": "win",
+    "won": true,
+    "points": 3.0,
+    "units": 1.0,
     "close": null,
     "clv": null,
     "added": false
+   }
+  ]
+ },
+ "finals": {
+  "ids": {
+   "202331": 22.0,
+   "1628368": 3.0,
+   "1628369": 14.0,
+   "1628401": 19.0,
+   "1629011": 6.0,
+   "1629674": 7.0,
+   "1630170": 13.0,
+   "1630202": 7.0,
+   "1631248": 14.0,
+   "1641705": 30.0,
+   "1641775": 3.0,
+   "1642264": 15.0,
+   "1642844": 11.0
+  },
+  "names": {
+   "Paul George": 22.0,
+   "De'Aaron Fox": 3.0,
+   "Jayson Tatum": 14.0,
+   "Derrick White": 19.0,
+   "Mitchell Robinson": 6.0,
+   "Neemias Queta": 7.0,
+   "Devin Vassell": 13.0,
+   "Payton Pritchard": 7.0,
+   "Baylor Scheierman": 14.0,
+   "Victor Wembanyama": 30.0,
+   "Jordan Walsh": 3.0,
+   "Stephon Castle": 15.0,
+   "Dylan Harper": 11.0
+  },
+  "markets": {
+   "rebounds": {
+    "202331": 6.0,
+    "1628368": 5.0,
+    "1628369": 18.0,
+    "1628401": 4.0,
+    "1629011": 6.0,
+    "1629674": 5.0,
+    "1630170": 6.0,
+    "1630202": 1.0,
+    "1631248": 10.0,
+    "1641705": 14.0,
+    "1641775": 0.0,
+    "1642264": 5.0,
+    "1642844": 4.0
+   },
+   "assists": {
+    "202331": 5.0,
+    "1628368": 5.0,
+    "1628369": 7.0,
+    "1628401": 2.0,
+    "1629674": 3.0,
+    "1630170": 3.0,
+    "1630202": 2.0,
+    "1641705": 1.0,
+    "1642264": 5.0,
+    "1642844": 7.0
+   }
+  }
+ },
+ "tonight": {
+  "date": "2026-12-12",
+  "games": [
+   {
+    "home": "MEM",
+    "away": "MIL",
+    "tip": "5:00 PM ET",
+    "t": "2026-12-12T17:00:00-05:00",
+    "b2b": []
+   },
+   {
+    "home": "WAS",
+    "away": "CHA",
+    "tip": "7:00 PM ET",
+    "t": "2026-12-12T19:00:00-05:00",
+    "b2b": []
+   },
+   {
+    "home": "PHI",
+    "away": "ORL",
+    "tip": "7:30 PM ET",
+    "t": "2026-12-12T19:30:00-05:00",
+    "b2b": []
+   },
+   {
+    "home": "CLE",
+    "away": "GSW",
+    "tip": "8:00 PM ET",
+    "t": "2026-12-12T20:00:00-05:00",
+    "b2b": []
+   },
+   {
+    "home": "MIA",
+    "away": "NYK",
+    "tip": "8:30 PM ET",
+    "t": "2026-12-12T20:30:00-05:00",
+    "b2b": []
+   },
+   {
+    "home": "PHX",
+    "away": "MIN",
+    "tip": "9:00 PM ET",
+    "t": "2026-12-12T21:00:00-05:00",
+    "b2b": []
+   },
+   {
+    "home": "UTA",
+    "away": "DEN",
+    "tip": "9:30 PM ET",
+    "t": "2026-12-12T21:30:00-05:00",
+    "b2b": []
+   },
+   {
+    "home": "POR",
+    "away": "ATL",
+    "tip": "10:00 PM ET",
+    "t": "2026-12-12T22:00:00-05:00",
+    "b2b": []
    }
   ]
  }
