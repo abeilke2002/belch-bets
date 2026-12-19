@@ -904,8 +904,22 @@ def settle(paths, games):
     return n
 
 
+def scratched(b, games):
+    """True if the bet's game has a full box score and the player isn't in it: ruled out before tip. ESPN lists only the
+    active roster, so a late scratch has no DNP row (Caris LeVert, Dec 18: the bet stayed open and held up the 9 AM post)."""
+    g = games[games['GAME_DATE'] == pd.Timestamp(b['date'])]
+    g = g[g['teamName'].map(abbr).isin([b['team'], b['opponent']])]
+    playing = g[g['played']].groupby('teamName').size()
+    if g['GAME_ID'].nunique() != 1 or len(playing) != 2 or playing.min() < 5:
+        return False                                              # not in yet, or not the bet's game: leave the bet open
+    if norm(b['player']) in set(g['player_name'].map(norm)):      # there under another id: a matching problem, not a scratch
+        print(f"settle: {b['player']} ({b['date']}) is in the box score under another PLAYER_ID; bet left open", flush=True)
+        return False
+    return True
+
+
 def settle_file(path, games):
-    """Grade unsettled bets whose games are in the box scores (DNP = void)."""
+    """Grade unsettled bets whose games are in the box scores (DNP, or scratched before the game = void)."""
     log = read_bets(path)
     if log.empty:
         return 0
@@ -913,8 +927,10 @@ def settle_file(path, games):
     for i, b in log[log['result'].isna()].iterrows():
         g = games[(games['PLAYER_ID'] == b['PLAYER_ID']) & (games['GAME_DATE'] == pd.Timestamp(b['date']))]
         if g.empty:
-            continue
-        if not g['played'].iloc[0]:
+            if not scratched(b, games):
+                continue
+            log.loc[i, ['result', 'units']] = ['void', 0.0]
+        elif not g['played'].iloc[0]:
             log.loc[i, ['result', 'units']] = ['void', 0.0]
         else:
             if b['market'] in STAT_MARKETS:
