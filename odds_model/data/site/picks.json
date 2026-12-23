@@ -1,8 +1,8 @@
 {
  "date": "2026-12-22",
  "updated": "2026-12-22 12:01 PM ET",
- "status": "ok",
- "message": "",
+ "status": "error",
+ "message": "The picks update failed at 12:01 PM ET: CreditLimit: credit floor 0 reached (remaining 2)",
  "picks": [
   {
    "date": "2026-12-22",
