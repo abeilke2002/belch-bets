@@ -43,6 +43,7 @@ jobs:
         working-directory: odds_model
     env:
       ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+      ODDS_API_KEY_2: ${{ secrets.ODDS_API_KEY_2 }}     # backup key, used once the first runs out (odds_api.py)
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       X_API_KEY: ${{ secrets.X_API_KEY }}             # posting the day's bets to X (post_x.py); unset = no posts

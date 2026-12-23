@@ -14,6 +14,7 @@ for d in (DATA, RAW, RAW_EVENTS, LIVE, REPORTS):
 # Odds API
 _KEY_FILE = ROOT / '.odds_api_key'          # local file, chmod 600; keeps the key out of scripts
 API_KEY = os.environ.get('ODDS_API_KEY') or (_KEY_FILE.read_text().strip() if _KEY_FILE.exists() else None)
+BACKUP_KEYS = [k for k in [os.environ.get('ODDS_API_KEY_2')] if k]   # used in turn once a key can't cover a pull
 SPORT = 'basketball_nba'
 REGIONS = 'us'
 MARKET = 'player_points'
