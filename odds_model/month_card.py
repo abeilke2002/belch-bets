@@ -39,6 +39,11 @@ def units(v):
     return f"{'+' if v > 0 else '−' if v < 0 else ''}{abs(v):.1f}u"
 
 
+def pct(v):
+    v = round(v * 100, 1) + 0.0
+    return f"{'+' if v > 0 else '−' if v < 0 else ''}{abs(v):.1f}%"
+
+
 def money(v, sign=True):
     v = round(v)
     s = f"${abs(v):,}"
@@ -86,9 +91,14 @@ class Card:
         return buf.getvalue()
 
 
-def render(ledger, night, path=None):
-    """PNG bytes for the month containing `night` (YYYY-MM-DD), with `night` as last night."""
+def render(ledger, night, path=None, final=False):
+    """PNG bytes for the month containing `night` (YYYY-MM-DD), with `night` as last night. final=True: a finished month
+    (the 9 AM thread's earlier months): `night` is any day in it, the bar gives the month's winning and losing nights
+    and no day is called out."""
     d0 = date.fromisoformat(night)
+    if final:
+        d0 = d0.replace(day=calendar.monthrange(d0.year, d0.month)[1])
+        night = str(d0)
     month = [b for b in ledger if b['date'][:7] == night[:7] and b['date'] <= night and b.get('result') in SETTLED]
     by_day = {}
     for b in month:
@@ -108,7 +118,7 @@ def render(ledger, night, path=None):
     c.text(M - 3, 290, money(s['profit']), 84, tone, 'bold')
     x0, x1 = 660, W - M
     for i, (lab, val, col) in enumerate([('Record', record(s), INK), ('Units', units(s['units']), tone),
-                                         ('Return', f"{s['roi'] * 100:+.1f}%", WIN if s['roi'] > 0 else LOSS if s['roi'] < 0 else INK)]):
+                                         ('Return', pct(s['roi']), WIN if s['roi'] > 0 else LOSS if s['roi'] < 0 else INK)]):
         yy = 210 + i * 44
         c.text(x0, yy, lab, 24, MUTED)
         c.text(x1, yy, val, 30, col, 'bold', ha='right')
@@ -117,9 +127,14 @@ def render(ledger, night, path=None):
     y = 334
     c.box(M, y, W - 2 * M, 70, PANEL, ACCENT, 2.4, r=16)
     ln = by_day.get(night, [])
-    a = c.text(M + 24, y + 45, 'LAST NIGHT', 20, ACCENT, 'bold')
-    c.text(M + 24 + c.width(a) + 14, y + 45, f"{d0:%a %b} {d0.day}", 22, INK2)
-    if ln:
+    a = c.text(M + 24, y + 45, 'FINAL' if final else 'LAST NIGHT', 20, ACCENT, 'bold')
+    c.text(M + 24 + c.width(a) + 14, y + 45, f"{calendar.month_name[d0.month]} {d0.year}" if final else f"{d0:%a %b} {d0.day}", 22, INK2)
+    if final:
+        nights = [summary(v)['profit'] for v in by_day.values()]
+        up, down = sum(n > 0.5 for n in nights), sum(n < -0.5 for n in nights)
+        a = c.text(W - M - 24, y + 46, f"{down} losing", 26, INK2, ha='right')
+        c.text(W - M - 24 - c.width(a) - 12, y + 46, f"{up} winning nights ·", 26, WIN if up > down else INK2, 'bold', ha='right')
+    elif ln:
         t = summary(ln)
         a = c.text(W - M - 24, y + 46, money(t['profit']), 30, WIN if t['profit'] > 0 else LOSS if t['profit'] < 0 else INK, 'bold', ha='right')
         b = c.text(W - M - 24 - c.width(a) - 22, y + 46, units(t['units']), 26, INK2, ha='right')
@@ -136,6 +151,7 @@ def render(ledger, night, path=None):
     weeks = calendar.Calendar(firstweekday=6).monthdayscalendar(d0.year, d0.month)
     ch = min(cell, (1170 - top - 22 - (len(weeks) - 1) * gap) / len(weeks))
     hi = None
+    opener = min((b['date'] for b in ledger), default='')        # the season's first night with bets
     for r, week in enumerate(weeks):
         for k, dd in enumerate(week):
             if not dd:
@@ -143,7 +159,10 @@ def render(ledger, night, path=None):
             x, yy = M + k * (cell + gap), top + 22 + r * (ch + gap)
             key = f"{d0.year}-{d0.month:02d}-{dd:02d}"
             bets = by_day.get(key)
-            if key == night:
+            if key < opener:                                      # before the season: an empty outline, like nights to come
+                draw_day(c, x, yy, cell, ch, dd, None, True)
+                continue
+            if key == night and not final:
                 hi = (x, yy, bets, dd)
                 continue
             draw_day(c, x, yy, cell, ch, dd, bets, key > night)

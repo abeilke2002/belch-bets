@@ -9,9 +9,9 @@ Credentials (GitHub secrets), either kind; without them nothing is posted:
     new X_REFRESH_TOKEN secret (re-authorising) takes precedence over the saved one.
   OAuth 1.0a: X_API_KEY, X_API_SECRET, X_ACCESS_TOKEN, X_ACCESS_SECRET.
 Noon: one post per model, each bet as player, side, line and sportsbook (no projections or records); a model with no
-bets gets a short "No bets today" post saying why. 9 AM: the month card image alone (month_card.py: the month's calendar of
-nightly profit at $50 a unit, last night called out; the site's ledger, so the two agree). Text (last night, the month,
-earlier months, the season) only if the image fails to upload. Each post goes out once (data/live/x_posted.json); nothing on days without games; the
+bets gets a short "No bets today" post saying why. 9 AM: a thread of month cards (month_card.py): this month's calendar of
+nightly profit at $50 a unit with last night called out, then each earlier month's final card as a reply, newest first
+(the site's ledger, so they agree). Text only for a card that fails to upload. Each post goes out once (data/live/x_posted.json); nothing on days without games; the
 update only once the night's bets are all settled; text only, no site link (the site is private, and a link costs more per post).
 
     python post_x.py --dry-run       # print what today's posts would say
@@ -131,6 +131,29 @@ def update_text(site):
         if xlen(text) <= LIMIT or not prev:
             return text
         prev = prev[1:]
+
+
+def past_month_cards(site):
+    """[(month 'YYYY-MM', PNG or None)] for each earlier month with settled bets this season, newest first: the 9 AM
+    thread's replies under this month's card."""
+    import month_card as MC
+    led = [b for b in site_ledger_of(site) if b['date'] < site['date'][:7] and b.get('result') in SETTLED]
+    out = []
+    for m in sorted({b['date'][:7] for b in led}, reverse=True):
+        try:
+            out.append((m, MC.render(led, m + '-01', final=True)))
+        except Exception as e:
+            print(f'X: {m} card failed ({type(e).__name__}: {e})', flush=True)
+            out.append((m, None))
+    return out
+
+
+def month_line(site, m):
+    """'November 2026 final: 64-58 · +$288 · +5.8u' (a reply's text if its card doesn't upload)."""
+    import calendar
+    import month_card as MC
+    s = MC.summary([b for b in site_ledger_of(site) if b['date'][:7] == m and b.get('result') in SETTLED])
+    return f"{calendar.month_name[int(m[5:])]} {m[:4]} final: {MC.record(s)} · {MC.money(s['profit'])} · {MC.units(s['units'])}"
 
 
 def month_card(site):
@@ -272,10 +295,11 @@ def upload_image(png, auth):
         return None
 
 
-def post_once(key, text, image=None, fallback=None):
+def post_once(key, text, image=None, fallback=None, reply_images=None):
     """Post `text` (or a list of posts, as a thread) unless `key` was already posted; `image` (PNG bytes, or a list of
-    them, up to 4) goes on the first post when it uploads. text '' with an image: the image alone, or `fallback` (text)
-    if the image doesn't upload. Returns a one-line status; never raises (posting must not fail
+    them, up to 4) goes on the first post when it uploads, and reply_images[i] (one PNG or None) on post i + 1. A post
+    with text '' and an image is the image alone, or its `fallback` (text; a list gives one per post) if the image
+    doesn't upload. Returns a one-line status; never raises (posting must not fail
     a run)."""
     try:
         if not (all(os.environ.get(k) for k in OAUTH2) or all(os.environ.get(k) for k in KEYS)):
@@ -287,11 +311,16 @@ def post_once(key, text, image=None, fallback=None):
         auth, first, prev = auth_header(), None, None
         images = [i for i in (image if isinstance(image, list) else [image]) if i][:4]
         media = [m for m in (upload_image(i, auth) for i in images) if m] if images and auth.startswith('Bearer') else []
-        for t in ([text] if isinstance(text, str) else text):
-            if not t and not (media and not prev):      # an image-only post whose image didn't upload: the text instead
-                t = fallback or ''
+        for i, t in enumerate([text] if isinstance(text, str) else text):
+            here = media if i == 0 else ([m for m in [upload_image(reply_images[i - 1], auth)] if m]
+                                         if reply_images and i - 1 < len(reply_images) and reply_images[i - 1]
+                                         and auth.startswith('Bearer') else [])
+            if not t and not here:                      # an image-only post whose image didn't upload: the text instead
+                t = (fallback[i] if isinstance(fallback, list) else fallback if i == 0 else '') or ''
+            if not t and not here:
+                continue                                 # nothing to post for this reply
             body = {**({'text': t} if t else {}), **({'reply': {'in_reply_to_tweet_id': prev}} if prev else {}),
-                    **({'media': {'media_ids': media}} if media and not prev else {})}
+                    **({'media': {'media_ids': here}} if here else {})}
             r = requests.post(URL, json=body, timeout=30, headers={'Authorization': auth})
             if r.status_code != 201:
                 scope = f' [token scopes: {SCOPES}]' if SCOPES is not None else ''
@@ -328,7 +357,10 @@ def post_results(site):
     if 'results:' + site['date'] in done or any(f"results:{site['date']}:{m}" in done for m, _ in MODELS):
         out = [f"X: already posted results for {site['date']}"]            # the old per-model results format
     elif night(site):
-        out = [post_once('update:' + site['date'], '', image=month_card(site), fallback=update_text(site))]   # the card alone
+        past = past_month_cards(site)                   # earlier months' final cards, as replies, newest first
+        out = [post_once('update:' + site['date'], [''] * (1 + len(past)), image=month_card(site),
+                         fallback=[update_text(site)] + [month_line(site, m) for m, _ in past],
+                         reply_images=[png for _, png in past])]
     else:
         out = ['X: no settled bets for that night, nothing posted']
     return '; '.join(out)
