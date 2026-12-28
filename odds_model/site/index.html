@@ -106,16 +106,31 @@ const MULTI = {
   FanDuel: L => { const q = L.map(u => new URL(u).searchParams), ok = q.every(s => s.get('marketId') && s.get('selectionId'));
                   return ok ? 'https://sportsbook.fanduel.com/addToBetslip?' + q.map((s, i) => `marketId[${i}]=${encodeURIComponent(s.get('marketId'))}&selectionId[${i}]=${encodeURIComponent(s.get('selectionId'))}`).join('&') : null; },
 };
+// BetMGM: several bets in one link only within one game (tested Dec 28: two games -> just the first bet)
+function mgmGroups(left) {
+  const g = {};
+  for (const p of left.filter(p => p.book === 'BetMGM' && p.link)) {
+    let o = null; try { o = new URL(p.link.replaceAll('{state}', 'nj')).searchParams.get('options'); } catch (e) {}
+    if (o) (g[o.split('-')[0]] = g[o.split('-')[0]] || []).push([p, o]);
+  }
+  return Object.entries(g).filter(([, v]) => v.length >= 2).map(([fx, v]) =>
+    [v.map(x => x[0]), `https://www.{state}.betmgm.com/en/sportsapp/sports/events/${fx}?options=${v.map(x => x[1]).join(',')}`]);
+}
+function slipButton(b, P, url, what) {
+  const st = NL.store.get('bb-state'), needState = url.includes('{state}') && !st, u = needState ? '#state' : url.replaceAll('{state}', st || '');
+  const big = P.filter(p => p.stake && p.stake !== 1);
+  return `<div class="slipb"><a class="slipbtn" href="${esc(u)}"${needState ? ` data-url="${esc(url)}" data-name="${esc(b)}"` : ' target="_blank" rel="noopener noreferrer"'}>${NL.book(b, null).replace(/<\/?a[^>]*>/g, '')}<span>${what} ↗</span></a>
+    <button class="textbtn markall" data-pks="${esc(P.map(pk).join('\n'))}">Mark these ${P.length} placed</button>
+    <span class="small">Switch the slip to singles.${big.length ? ` ${big.map(p => `${esc(p.player)} is ${p.stake}u`).join(', ')}.` : ''}</span></div>`;
+}
 function slipButtons(left) {
-  return Object.keys(MULTI).map(b => {
+  const mgm = mgmGroups(left).map(([P, u]) => slipButton('BetMGM', P, u, `Add ${P.length} from ${esc(P[0].team)}–${esc(P[0].opp || P[0].opponent)} to slip`)).join('');
+  return mgm + Object.keys(MULTI).map(b => {
     const P = left.filter(p => p.book === b && p.link);
     if (P.length < 2) return '';
     let u = null; try { u = MULTI[b](P.map(p => p.link)); } catch (e) {}
     if (!u) return '';
-    const big = P.filter(p => p.stake && p.stake !== 1);
-    return `<div class="slipb"><a class="slipbtn" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${NL.book(b, null).replace(/<\/?a[^>]*>/g, '')}<span>Add all ${P.length} to slip ↗</span></a>
-      <button class="textbtn markall" data-book="${esc(b)}">Mark these ${P.length} placed</button>
-      <span class="small">Switch the slip to singles.${big.length ? ` ${big.map(p => `${esc(p.player)} is ${p.stake}u`).join(', ')}.` : ''}</span></div>`;
+    return slipButton(b, P, u, `Add all ${P.length} to slip`);
   }).join('');
 }
 function renderPlaced() {
@@ -283,7 +298,8 @@ async function show(date) {
   $('placedsum').addEventListener('click', e => {
     const b = e.target.closest('.markall'); if (!b) return;
     const all = placedAll(), now = new Date().toISOString();
-    for (const p of (DATA.picks || []).filter(p => p.book === b.dataset.book && canPlace(p))) all[pk(p)] = all[pk(p)] || { at: now };
+    const keys = new Set(b.dataset.pks.split('\n'));
+    for (const p of (DATA.picks || []).filter(p => keys.has(pk(p)) && canPlace(p))) all[pk(p)] = all[pk(p)] || { at: now };
     placedSave(all); renderBets(); if (LIVE_ON) liveTick();
   });
   $('bets').addEventListener('change', e => {
