@@ -441,7 +441,7 @@ function betUrl(url) {
   if (!url.includes('{state}')) return url;
   return userState() ? url.replaceAll('{state}', userState()) : '#state';
 }
-const mgm = url => url && url.replace('//sports.{state}.betmgm.com', '//www.{state}.betmgm.com');   // BetMGM moved its sites to www.{state}
+const mgm = url => url && url.replace('//sports.{state}.betmgm.com', '//www.{state}.betmgm.com').replace('.betmgm.com/en/sports?options=', '.betmgm.com/en/sportsapp/?options=');   // BetMGM's app opens only /sportsapp/ links (tested Dec 28)
 const linkWrap = (url, name, inner) => {
   const raw = mgm(url || FALLBACK[name]), u = betUrl(raw);
   if (!u) return inner;

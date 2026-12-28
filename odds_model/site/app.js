@@ -46,7 +46,7 @@
   const userState = () => store.get('bb-state') || '';
   const FALLBACK = { DraftKings: 'https://sportsbook.draftkings.com/leagues/basketball/nba', FanDuel: 'https://sportsbook.fanduel.com/navigation/nba',
                      BetMGM: 'https://sports.{state}.betmgm.com/en/sports/basketball-7/betting/usa-9/nba-6004', Caesars: 'https://sportsbook.caesars.com/us/{state}/bet/basketball' };
-  const mgm = url => url && url.replace('//sports.{state}.betmgm.com', '//www.{state}.betmgm.com');   // BetMGM moved its sites to www.{state}
+  const mgm = url => url && url.replace('//sports.{state}.betmgm.com', '//www.{state}.betmgm.com').replace('.betmgm.com/en/sports?options=', '.betmgm.com/en/sportsapp/?options=');   // BetMGM's app opens only /sportsapp/ links (tested Dec 28)
   const betUrl = url => !url ? null : !url.includes('{state}') ? url : userState() ? url.replaceAll('{state}', userState()) : '#state';
   function book(name, url) {
     const inner = `<span class="bk">${LOGO[name] ? `<img src="img/${LOGO[name]}.png" alt="">` : ''}${esc(name)}</span>`;
