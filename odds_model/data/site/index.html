@@ -121,7 +121,7 @@ function slipButton(b, P, url, what) {
   const big = P.filter(p => p.stake && p.stake !== 1);
   return `<div class="slipb"><a class="slipbtn" href="${esc(u)}"${needState ? ` data-url="${esc(url)}" data-name="${esc(b)}"` : ' target="_blank" rel="noopener noreferrer"'}>${NL.book(b, null).replace(/<\/?a[^>]*>/g, '')}<span>${what} ↗</span></a>
     <button class="textbtn markall" data-pks="${esc(P.map(pk).join('\n'))}">Mark these ${P.length} placed</button>
-    <span class="small">Switch the slip to singles.${big.length ? ` ${big.map(p => `${esc(p.player)} is ${p.stake}u`).join(', ')}.` : ''}</span></div>`;
+    <span class="small">${b === 'BetMGM' ? 'Stake each one under Straights, not Parlays.' : 'Switch the slip to singles.'}${big.length ? ` ${big.map(p => `${esc(p.player)} is ${p.stake}u`).join(', ')}.` : ''}</span></div>`;
 }
 function slipButtons(left) {
   const mgm = mgmGroups(left).map(([P, u]) => slipButton('BetMGM', P, u, `Add ${P.length} from ${esc(P[0].team)}–${esc(P[0].opp || P[0].opponent)} to slip`)).join('');
