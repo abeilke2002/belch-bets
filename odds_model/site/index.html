@@ -40,7 +40,7 @@
     <div class="nightsum" id="night"></div>
   </div>
 
-  <div class="placedsum" id="placedsum" hidden></div>
+  <div class="slipbar" id="slipbar" hidden></div>
   <div class="blist" id="bets"></div>
 
   <section class="page-sec" id="tonight-sec" hidden>
@@ -82,23 +82,8 @@ const nowTag = p => !p.now ? '' : p.now.valid
   ? `<div class="nowtag ok">Still a bet at ${esc(p.now.at)} odds: ${cap(p.now.side)} ${p.now.line} ${odds(p.now.price)} ${esc(p.now.book)}</div>`
   : `<div class="nowtag gone">Not a bet at ${esc(p.now.at)} odds</div>`;
 
-/* ---------- placed checklist: tap each bet once it's in at the book (this browser only), with the price you got ---------- */
-const PLACED_KEY = 'bb-placed';
-const pk = p => `${DATA.date}|${marketOf(p)}|${p.player}|${p.side}`;
-const placedAll = () => { try { return JSON.parse(localStorage.getItem(PLACED_KEY) || '{}'); } catch (e) { return {}; } };
-function placedSave(o) {
-  const cut = new Date(Date.now() - 45 * 864e5).toISOString().slice(0, 10);          // keep about six weeks
-  for (const k of Object.keys(o)) if (k.slice(0, 10) < cut) delete o[k];
-  try { localStorage.setItem(PLACED_KEY, JSON.stringify(o)); } catch (e) {}
-}
-const canPlace = p => DATA.date === LATEST && !settled(result(p)?.result);           // the current day's open bets
-function placeUI(p) {
-  const got = placedAll()[pk(p)];
-  if (!got && !canPlace(p)) return '';
-  if (!got) return `<button class="pbtn" data-pk="${esc(pk(p))}" aria-pressed="false">Mark placed</button>`;
-  return `<div class="pui"><button class="pbtn on" data-pk="${esc(pk(p))}" aria-pressed="true"${canPlace(p) ? '' : ' disabled'}>✓ Placed</button>
-    <label class="gotp">at <input data-pk="${esc(pk(p))}" inputmode="text" maxlength="5" placeholder="${esc(odds(p.price))}" value="${got.price != null ? esc(odds(got.price)) : ''}" aria-label="Price you got"${canPlace(p) ? '' : ' disabled'}></label></div>`;
-}
+// the current day's open bets get the add-to-slip buttons
+const isOpen = p => DATA.date === LATEST && !settled(result(p)?.result);
 // One link that loads several bets into a book's slip (tested Dec 28: DraftKings and FanDuel take several, BetMGM one)
 const MULTI = {
   DraftKings: L => { const ids = L.map(u => new URL(u).searchParams.get('outcomes')).filter(Boolean);
@@ -120,7 +105,6 @@ function slipButton(b, P, url, what) {
   const st = NL.store.get('bb-state'), needState = url.includes('{state}') && !st, u = needState ? '#state' : url.replaceAll('{state}', st || '');
   const big = P.filter(p => p.stake && p.stake !== 1);
   return `<div class="slipb"><a class="slipbtn" href="${esc(u)}"${needState ? ` data-url="${esc(url)}" data-name="${esc(b)}"` : ' target="_blank" rel="noopener noreferrer"'}>${NL.book(b, null).replace(/<\/?a[^>]*>/g, '')}<span>${what} ↗</span></a>
-    <button class="textbtn markall" data-pks="${esc(P.map(pk).join('\n'))}">Mark these ${P.length} placed</button>
     <span class="small">${b === 'BetMGM' ? 'Stake each one under Straights, not Parlays.' : 'Switch the slip to singles.'}${big.length ? ` ${big.map(p => `${esc(p.player)} is ${p.stake}u`).join(', ')}.` : ''}</span></div>`;
 }
 function slipButtons(left) {
@@ -133,23 +117,17 @@ function slipButtons(left) {
     return slipButton(b, P, u, `Add all ${P.length} to slip`);
   }).join('');
 }
-function renderPlaced() {
-  const picks = DATA.picks || [], all = placedAll(), n = picks.filter(p => all[pk(p)]).length;
-  const el = $('placedsum'), open = picks.some(canPlace);
-  el.hidden = !picks.length || (!open && !n);
-  if (el.hidden) return;
-  const left = picks.filter(p => !all[pk(p)] && canPlace(p));
-  const books = [...new Set(left.map(p => p.book))];
-  el.innerHTML = n === picks.length ? `<b>All ${n} placed</b>`
-    : `<div class="pline"><b>Placed ${n} of ${picks.length}</b><span>${left.length} to go${books.length ? ' · ' + books.map(b => `${left.filter(p => p.book === b).length} at ${esc(b)}`).join(', ') : ''}</span></div>${slipButtons(left)}`;
+function renderSlips() {
+  const html = slipButtons((DATA.picks || []).filter(isOpen)), el = $('slipbar');
+  el.hidden = !html; el.innerHTML = html;
 }
 
 function betRow(p) {
   const M = MODEL[marketOf(p)], L = result(p), done = L && settled(L.result);
   const stake = p.stake && p.stake !== 1 ? ` <span class="stake">· ${p.stake}u</span>` : '';
   const tip = tipET(p.commence_time);
-  return `<div class="brow${placedAll()[pk(p)] ? ' placed' : ''}" data-key="${esc(liveKey(p))}">
-    <div><div class="pn">${esc(p.player)}</div><div class="small">${esc(p.team)} vs ${esc(p.opp || p.opponent)}${tip ? ' · ' + tip : ''}</div>${placeUI(p)}</div>
+  return `<div class="brow" data-key="${esc(liveKey(p))}">
+    <div><div class="pn">${esc(p.player)}</div><div class="small">${esc(p.team)} vs ${esc(p.opp || p.opponent)}${tip ? ' · ' + tip : ''}</div></div>
     <div class="bet"><div class="bl">${cap(p.side)} ${p.line} ${M.unit}${stake}</div>
       <div class="px"><span class="price">${odds(p.price)}</span>${book(p.book, p.link)}</div>${nowTag(p)}<div class="livetag" hidden></div></div>
     <div class="rs">${pill(done ? L.result : null)}${done ? `<span class="small">${L.points != null ? `${L.points} ${M.unit} · ` : ''}<span class="${cls(L.units)}">${sgn(L.units, 2)}u</span></span>` : ''}</div>
@@ -165,7 +143,7 @@ function renderBets() {
     const rows = P.length ? P.map(betRow).join('') : `<div class="brow nobet">No ${M.m} bets: ${esc(noBetsReason(M.m))}.</div>`;
     return head + rows;
   }).join('');
-  renderPlaced();
+  renderSlips();
   // the night's total once every shown bet is settled
   const R = picks.map(result).filter(Boolean), allDone = picks.length && R.length === picks.length && R.every(b => settled(b.result));
   const t = sum(R);
@@ -289,26 +267,7 @@ async function show(date) {
   SITE_LEDGER = LATEST_SITE.record?.site_ledger || LEDGER;   // the season record (the Results page and the X update use it)
   const boardLink = () => { const f = getFilter(); $('board-link').href = f === 'all' ? 'points.html' : MODEL[f].page; };
   filterSeg($('filter'), () => { renderBets(); boardLink(); if (LIVE_ON) liveTick(); });
-  $('bets').addEventListener('click', e => {
-    const b = e.target.closest('.pbtn'); if (!b || b.disabled) return;
-    const all = placedAll(), k = b.dataset.pk;
-    if (all[k]) delete all[k]; else all[k] = { at: new Date().toISOString() };
-    placedSave(all); renderBets(); if (LIVE_ON) liveTick();
-  });
-  $('placedsum').addEventListener('click', e => {
-    const b = e.target.closest('.markall'); if (!b) return;
-    const all = placedAll(), now = new Date().toISOString();
-    const keys = new Set(b.dataset.pks.split('\n'));
-    for (const p of (DATA.picks || []).filter(p => keys.has(pk(p)) && canPlace(p))) all[pk(p)] = all[pk(p)] || { at: now };
-    placedSave(all); renderBets(); if (LIVE_ON) liveTick();
-  });
-  $('bets').addEventListener('change', e => {
-    const i = e.target.closest('.gotp input'); if (!i) return;
-    const all = placedAll(), v = i.value.trim().replace(/[−–]/g, '-').replace(/^\+/, ''), n = parseInt(v, 10);
-    if (!all[i.dataset.pk]) return;
-    all[i.dataset.pk].price = Number.isFinite(n) && Math.abs(n) >= 100 ? n : null;      // American odds; anything else clears it
-    placedSave(all); i.value = all[i.dataset.pk].price != null ? odds(all[i.dataset.pk].price) : '';
-  });
+  try { localStorage.removeItem('bb-placed'); } catch (e) {}     // the old placed checklist's saved marks
   boardLink();
   statePicker($('state-sel'), () => renderBets());
   renderSeason();
