@@ -9,6 +9,8 @@ import pandas as pd
 
 from config import BOOKS, DATA, MARKET, RAW
 
+TIE_ORDER = {b: i for i, b in enumerate(BOOKS)}    # draftkings, fanduel, betmgm, williamhill_us
+
 
 def american_to_prob(a):
     a = np.asarray(a, dtype=float)
@@ -72,6 +74,8 @@ def consensus(books):
         cand = counts[counts == counts.max()].index
         line = min(cand, key=lambda p: (abs(p - med), p))
         at = g[g['point'] == line]
+        # price ties go to the earlier book in config.BOOKS: DraftKings/FanDuel load a whole slate in one tap, BetMGM can't
+        at = at.iloc[np.argsort(at['book'].map(TIE_ORDER).fillna(len(BOOKS)).to_numpy(), kind='stable')]
         bo, bu = at.loc[at['over_price'].idxmax()], at.loc[at['under_price'].idxmax()]
         return pd.Series({'line': line, 'novig_over': at['novig_over'].median(),
                           'best_over_link': bo['over_link'], 'best_under_link': bu['under_link'],
