@@ -5,7 +5,11 @@
 // Private link: https://<site>/?k=<VIEW_KEY>. Opening it sets a cookie for 400 days (the browser maximum) and
 // redirects to the plain address, so later visits from that browser just work. Without the key or the cookie
 // the site shows a short "private" page. Secrets: VIEW_KEY (the link key), GITHUB_TOKEN (a fine-grained token
-// limited to Actions on the belch-bets repo, for the cron).
+// limited to Actions on the belch-bets repo, for the cron), PUSH_TOKEN (the daily run reads the alert sign-ups with it).
+//
+// Home-screen app: /manifest.webmanifest carries the key in its start_url, so an iPhone home-screen app (which doesn't
+// share Safari's cookies) signs itself in on first launch. Alerts: the app posts its Web Push subscription to
+// /api/push/subscribe (KV binding PUSH); push.py, in the daily run, reads them from /api/push/subs and sends.
 const REPO = 'abeilke2002/belch-bets', WORKFLOW = 'daily.yml';
 const COOKIE = 'bb_key', MAX_AGE = 400 * 24 * 3600;
 
@@ -15,7 +19,64 @@ const hasCookie = (request, key) =>
 const PRIVATE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex"><title>The Noon Line</title><style>body{background:#0b0d10;color:#b9bfc8;font:15px/1.5 -apple-system,Helvetica,Arial,sans-serif;
 display:grid;place-items:center;min-height:100vh;margin:0;padding:0 16px;text-align:center}b{color:#eceef1}</style></head>
-<body><p><b>This site is private.</b><br>Open it with the link you were sent.</p></body></html>`;
+<body><div><p><b>This site is private.</b><br>Open it with the link you were sent.</p>
+<form id="f" style="margin-top:28px"><label style="display:block;margin-bottom:8px">Opened from your Home Screen? Paste the link here:</label>
+<input id="u" autocomplete="off" style="width:min(320px,80vw);padding:9px 10px;border-radius:8px;border:1px solid #2a2f37;background:#12151a;color:#eceef1;font:inherit">
+<button style="margin-top:10px;padding:8px 16px;border-radius:8px;border:0;background:#eceef1;color:#0b0d10;font:600 15px inherit">Open</button></form></div>
+<script>document.getElementById('f').onsubmit=e=>{e.preventDefault();let k=null;try{k=new URL(document.getElementById('u').value.trim()).searchParams.get('k')}catch(_){}
+if(k)location.href='/?k='+encodeURIComponent(k)}</script></body></html>`;
+
+const MANIFEST = key => ({
+  name: 'The Noon Line', short_name: 'Noon Line', id: '/', start_url: `/?k=${encodeURIComponent(key)}`, scope: '/',
+  display: 'standalone', background_color: '#0b0d10', theme_color: '#0b0d10',
+  icons: [{ src: '/img/icon-192.png', sizes: '192x192', type: 'image/png' },
+          { src: '/img/icon-512.png', sizes: '512x512', type: 'image/png' },
+          { src: '/img/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }] });
+const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json',
+  'cache-control': 'no-store' } });
+const subId = async endpoint => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(endpoint)))]
+  .slice(0, 16).map(b => b.toString(16).padStart(2, '0')).join('');
+async function bearerOk(request, token) {           // the daily run's PUSH_TOKEN, compared in constant time
+  const got = new TextEncoder().encode((request.headers.get('authorization') || '').replace(/^Bearer /, ''));
+  const want = new TextEncoder().encode(token || '');
+  return token && got.byteLength === want.byteLength && crypto.subtle.timingSafeEqual(got, want);
+}
+
+// The daily run (push.py): every signed-up phone, and dropping the ones the push service says are gone
+async function pushAdmin(request, env, path) {
+  if (!(await bearerOk(request, env.PUSH_TOKEN))) return json({ error: 'unauthorized' }, 401);
+  if (path === '/api/push/subs' && request.method === 'GET') {
+    const out = [];
+    let cursor;
+    do {
+      const page = await env.PUSH.list({ prefix: 'sub:', cursor });
+      for (const k of page.keys) { const v = await env.PUSH.get(k.name, 'json'); if (v) out.push({ id: k.name.slice(4), ...v }); }
+      cursor = page.list_complete ? null : page.cursor;
+    } while (cursor);
+    return json(out);
+  }
+  if (path === '/api/push/drop' && request.method === 'POST') {
+    const { ids = [] } = await request.json().catch(() => ({}));
+    for (const id of ids.slice(0, 100)) if (/^[0-9a-f]{32}$/.test(id)) await env.PUSH.delete('sub:' + id);
+    return json({ dropped: ids.length });
+  }
+  return json({ error: 'not found' }, 404);
+}
+
+// The app (cookie holders only): sign this phone up for alerts, or take it off
+async function pushUser(request, env, path) {
+  if (request.method !== 'POST') return json({ error: 'POST only' }, 405);
+  const body = await request.json().catch(() => null), sub = body?.subscription;
+  const endpoint = sub?.endpoint || body?.endpoint;
+  if (typeof endpoint !== 'string' || !endpoint.startsWith('https://') || endpoint.length > 1000) return json({ error: 'bad subscription' }, 400);
+  const id = await subId(endpoint);
+  if (path === '/api/push/unsubscribe') { await env.PUSH.delete('sub:' + id); return json({ ok: true }); }
+  if (typeof sub.keys?.p256dh !== 'string' || typeof sub.keys?.auth !== 'string' || sub.keys.p256dh.length > 200 || sub.keys.auth.length > 100)
+    return json({ error: 'bad subscription' }, 400);
+  await env.PUSH.put('sub:' + id, JSON.stringify({ sub: { endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } },
+    at: new Date().toISOString(), device: (request.headers.get('user-agent') || '').slice(0, 120) }));
+  return json({ ok: true, id });
+}
 
 const CLOSE_LINES = false;           // evening closing-line pulls (see daily_pipeline.run_close)
 
@@ -23,6 +84,8 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url), key = env.VIEW_KEY;
     if (!key) return new Response('VIEW_KEY is not set on the Worker.', { status: 500 });
+
+    if (url.pathname === '/api/push/subs' || url.pathname === '/api/push/drop') return pushAdmin(request, env, url.pathname);
 
     if (url.searchParams.get('k') === key) {               // the private link: remember this browser, then clean the URL
       url.searchParams.delete('k');
@@ -34,6 +97,10 @@ export default {
     if (!hasCookie(request, key))
       return new Response(PRIVATE, { status: 403, headers: { 'content-type': 'text/html; charset=utf-8',
         'cache-control': 'no-store', 'x-robots-tag': 'noindex' } });
+
+    if (url.pathname === '/manifest.webmanifest')
+      return new Response(JSON.stringify(MANIFEST(key)), { headers: { 'content-type': 'application/manifest+json', 'cache-control': 'no-store' } });
+    if (url.pathname === '/api/push/subscribe' || url.pathname === '/api/push/unsubscribe') return pushUser(request, env, url.pathname);
 
     const res = await env.ASSETS.fetch(request);
     const out = new Response(res.body, res);

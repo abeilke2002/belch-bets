@@ -54,6 +54,8 @@ jobs:
       X_CLIENT_SECRET: ${{ secrets.X_CLIENT_SECRET }}
       X_REFRESH_TOKEN: ${{ secrets.X_REFRESH_TOKEN }}
       X_TOKEN_KEY: ${{ secrets.X_TOKEN_KEY }}
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}           # the home-screen app's alerts (push.py); unset = none sent
+      VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
       TZ: America/New_York
     steps:
       - name: Which job

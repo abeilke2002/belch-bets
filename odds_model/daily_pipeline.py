@@ -1057,7 +1057,7 @@ def copy_pages(paths):
     """The site's pages, past seasons (build_history*.py), shared styles and sportsbook logos into the published folder.
     rebounds.html and assists.html are both made from site/market.html."""
     src = ROOT / 'site'
-    for page in [*src.glob('*.html'), *src.glob('seasons*.json'), src / 'model.js', src / 'app.js', src / 'statelink.js', src / 'explain.js', src / 'explain.css', src / 'common.css']:
+    for page in [*src.glob('*.html'), *src.glob('seasons*.json'), src / 'model.js', src / 'app.js', src / 'statelink.js', src / 'pwa.js', src / 'sw.js', src / 'explain.js', src / 'explain.css', src / 'common.css']:
         if page.name != 'market.html' and page.exists():
             shutil.copy(page, paths.site / page.name)
     tmpl = (src / 'market.html').read_text()
@@ -1180,6 +1180,11 @@ def main():
                     print('X: waiting for the injury report (the rerun posts)')
                 else:
                     print(post_picks(site) if args.mode == 'picks' else post_results(site))
+                try:                                     # the home-screen app's alerts (push.py); never fails the run
+                    import push
+                    print(push.notify_picks(site) if args.mode == 'picks' else push.notify_results(site))
+                except Exception as e:
+                    print(f'push: skipped ({type(e).__name__}: {e})')
     except OverrideError as e:                   # a typo in an override: say so, leave the site as it was
         print(f'ERROR: {e}')
         sys.exit(1)

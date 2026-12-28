@@ -6,6 +6,7 @@ archive/
 odds_raw_backup_*.tar.gz
 
 odds_model/.odds_api_key
+odds_model/.push_secrets.json
 odds_model/.wrangler/
 odds_model/node_modules/
 

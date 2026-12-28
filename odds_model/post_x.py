@@ -388,6 +388,11 @@ if __name__ == '__main__':
             for m, _ in MODELS:                            # one update per model, each distinct version posted once
                 posts = picks_posts(site, m, ' · Updated')
                 print(post_once(f"{site['date']}:{m}:update:" + hashlib.sha256('|'.join(posts).encode()).hexdigest()[:12], posts))
+            try:
+                import push
+                print(push.notify_picks(site))           # the app's "Bets updated" alert
+            except Exception as e:
+                print(f'push: skipped ({type(e).__name__}: {e})')
             sys.exit()
         print(post_once('announce:' + hashlib.sha256(text.encode()).hexdigest()[:12], text) if text else 'X: no text given')
     elif '--dry-run' in sys.argv:

@@ -5,6 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#0b0d10">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Noon Line">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<script src="pwa.js" defer></script>
 <title>The Noon Line</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -40,6 +47,7 @@
     <div class="nightsum" id="night"></div>
   </div>
 
+  <div class="alertcard" id="alertcard" hidden></div>
   <div class="slipbar" id="slipbar" hidden></div>
   <div class="blist" id="bets"></div>
 
@@ -58,6 +66,7 @@
     <span>Bets post around noon ET on game days. Results update the next morning. <a href="method.html">How it works</a></span>
     <span>Bet responsibly. Past results don't guarantee future ones.</span>
     <label class="statepick" id="state">Your state, for sportsbook links <select id="state-sel" aria-label="Your state"></select></label>
+    <span class="alerts" id="alerts" hidden></span>
   </footer>
 </div>
 

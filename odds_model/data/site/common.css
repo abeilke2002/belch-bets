@@ -408,3 +408,11 @@ footer a { color: var(--ink-2); }
 .slipbtn img { width: 18px; height: 18px; border-radius: 4px; vertical-align: middle; margin-right: 6px; }
 .slipb .small { flex-basis: 100%; }
 .slipb:first-child { border-top: 0; padding-top: 0; }
+
+/* home-screen app alerts (pwa.js) */
+.alertcard { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; margin: 0 0 10px; border: 1px solid var(--accent);
+             border-radius: 10px; font-size: 14px; color: var(--ink-2); }
+.alertcard b { color: var(--ink); font-family: var(--display); }
+.alertcard div { display: flex; align-items: center; gap: 14px; margin-top: 4px; }
+.alertcard .slipbtn { border: 0; cursor: pointer; }
+.alerts .textbtn { margin-left: 4px; }
