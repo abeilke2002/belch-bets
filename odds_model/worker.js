@@ -17,7 +17,6 @@ const PRIVATE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><met
 display:grid;place-items:center;min-height:100vh;margin:0;padding:0 16px;text-align:center}b{color:#eceef1}</style></head>
 <body><p><b>This site is private.</b><br>Open it with the link you were sent.</p></body></html>`;
 
-const PUBLIC = new Set(['/slip-test', '/slip-test.html', '/common.css']);   // open without the private link (slip-link test page)
 const CLOSE_LINES = false;           // evening closing-line pulls (see daily_pipeline.run_close)
 
 export default {
@@ -32,7 +31,7 @@ export default {
         'set-cookie': `${COOKIE}=${key}; Max-Age=${MAX_AGE}; Path=/; Secure; HttpOnly; SameSite=Lax`,
         'cache-control': 'no-store' } });
     }
-    if (!hasCookie(request, key) && !PUBLIC.has(url.pathname))
+    if (!hasCookie(request, key))
       return new Response(PRIVATE, { status: 403, headers: { 'content-type': 'text/html; charset=utf-8',
         'cache-control': 'no-store', 'x-robots-tag': 'noindex' } });
 

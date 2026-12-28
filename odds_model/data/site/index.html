@@ -99,6 +99,25 @@ function placeUI(p) {
   return `<div class="pui"><button class="pbtn on" data-pk="${esc(pk(p))}" aria-pressed="true"${canPlace(p) ? '' : ' disabled'}>✓ Placed</button>
     <label class="gotp">at <input data-pk="${esc(pk(p))}" inputmode="text" maxlength="5" placeholder="${esc(odds(p.price))}" value="${got.price != null ? esc(odds(got.price)) : ''}" aria-label="Price you got"${canPlace(p) ? '' : ' disabled'}></label></div>`;
 }
+// One link that loads several bets into a book's slip (tested Dec 28: DraftKings and FanDuel take several, BetMGM one)
+const MULTI = {
+  DraftKings: L => { const ids = L.map(u => new URL(u).searchParams.get('outcomes')).filter(Boolean);
+                     return ids.length === L.length ? 'https://sportsbook.draftkings.com/?outcomes=' + ids.map(encodeURIComponent).join('+') : null; },
+  FanDuel: L => { const q = L.map(u => new URL(u).searchParams), ok = q.every(s => s.get('marketId') && s.get('selectionId'));
+                  return ok ? 'https://sportsbook.fanduel.com/addToBetslip?' + q.map((s, i) => `marketId[${i}]=${encodeURIComponent(s.get('marketId'))}&selectionId[${i}]=${encodeURIComponent(s.get('selectionId'))}`).join('&') : null; },
+};
+function slipButtons(left) {
+  return Object.keys(MULTI).map(b => {
+    const P = left.filter(p => p.book === b && p.link);
+    if (P.length < 2) return '';
+    let u = null; try { u = MULTI[b](P.map(p => p.link)); } catch (e) {}
+    if (!u) return '';
+    const big = P.filter(p => p.stake && p.stake !== 1);
+    return `<div class="slipb"><a class="slipbtn" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${NL.book(b, null).replace(/<\/?a[^>]*>/g, '')}<span>Add all ${P.length} to slip ↗</span></a>
+      <button class="textbtn markall" data-book="${esc(b)}">Mark these ${P.length} placed</button>
+      <span class="small">Switch the slip to singles.${big.length ? ` ${big.map(p => `${esc(p.player)} is ${p.stake}u`).join(', ')}.` : ''}</span></div>`;
+  }).join('');
+}
 function renderPlaced() {
   const picks = DATA.picks || [], all = placedAll(), n = picks.filter(p => all[pk(p)]).length;
   const el = $('placedsum'), open = picks.some(canPlace);
@@ -107,7 +126,7 @@ function renderPlaced() {
   const left = picks.filter(p => !all[pk(p)] && canPlace(p));
   const books = [...new Set(left.map(p => p.book))];
   el.innerHTML = n === picks.length ? `<b>All ${n} placed</b>`
-    : `<b>Placed ${n} of ${picks.length}</b><span>${left.length} to go${books.length ? ' · ' + books.map(b => `${left.filter(p => p.book === b).length} at ${esc(b)}`).join(', ') : ''}</span>`;
+    : `<div class="pline"><b>Placed ${n} of ${picks.length}</b><span>${left.length} to go${books.length ? ' · ' + books.map(b => `${left.filter(p => p.book === b).length} at ${esc(b)}`).join(', ') : ''}</span></div>${slipButtons(left)}`;
 }
 
 function betRow(p) {
@@ -259,6 +278,12 @@ async function show(date) {
     const b = e.target.closest('.pbtn'); if (!b || b.disabled) return;
     const all = placedAll(), k = b.dataset.pk;
     if (all[k]) delete all[k]; else all[k] = { at: new Date().toISOString() };
+    placedSave(all); renderBets(); if (LIVE_ON) liveTick();
+  });
+  $('placedsum').addEventListener('click', e => {
+    const b = e.target.closest('.markall'); if (!b) return;
+    const all = placedAll(), now = new Date().toISOString();
+    for (const p of (DATA.picks || []).filter(p => p.book === b.dataset.book && canPlace(p))) all[pk(p)] = all[pk(p)] || { at: now };
     placedSave(all); renderBets(); if (LIVE_ON) liveTick();
   });
   $('bets').addEventListener('change', e => {
