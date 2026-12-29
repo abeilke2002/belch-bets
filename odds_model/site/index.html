@@ -129,7 +129,7 @@ const mgmApp = url => url.replace('//sports.{state}.betmgm.com', '//www.{state}.
 // The add-to-slip row: one chip per book (logo, short name, how many bets), each opening that book's slip with its bets
 const SLIP_BOOKS = { DraftKings: ['draftkings', 'DK'], FanDuel: ['fanduel', 'FD'], BetMGM: ['betmgm', 'MGM'], Caesars: ['caesars', 'CZR'] };
 function chip(b, n, url, title) {
-  const st = NL.store.get('bb-state'), needState = url.includes('{state}') && !st, u = needState ? '#state' : url.replaceAll('{state}', st || '');
+  const st = NL.store.get('bb-state') || 'in', needState = url.includes('{state}') && !st, u = needState ? '#state' : url.replaceAll('{state}', st || '');
   const [logo, short] = SLIP_BOOKS[b] || ['', b];
   return `<a class="slipchip" href="${esc(u)}" title="${esc(title)}" aria-label="${esc(title)}"${needState ? ` data-url="${esc(url)}" data-name="${esc(b)}"`
     : ' target="_blank" rel="noopener noreferrer"'}>${logo ? `<img src="img/${logo}.png" alt="">` : ''}${esc(short)}<b>${n}</b></a>`;

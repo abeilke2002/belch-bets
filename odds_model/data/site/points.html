@@ -437,7 +437,7 @@ const cap = s => s === 'UNDER' ? 'Under' : 'Over';
 const LOGO = { DraftKings: 'draftkings', FanDuel: 'fanduel', BetMGM: 'betmgm', Caesars: 'caesars' };
 // Sportsbook links open the bet at that book (bet slip where the book supports it). Caesars needs your state.
 const STATES = ['az','co','ct','dc','ia','il','in','ks','ky','la','ma','md','mi','nc','nh','nj','ny','oh','pa','tn','va','vt','wv','wy'];
-const userState = () => store.get('bb-state') || '';
+const userState = () => store.get('bb-state') || 'in';      // Indiana until you pick another state
 // When there's no bet-slip link (demo days, BetMGM, older days) open the book's NBA page instead
 const FALLBACK = { DraftKings: 'https://sportsbook.draftkings.com/leagues/basketball/nba',
                    FanDuel: 'https://sportsbook.fanduel.com/navigation/nba?tab=player-points',

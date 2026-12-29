@@ -162,7 +162,7 @@ async function getJSON(path) { const r = await fetch(path, { cache: 'no-store' }
 /* sportsbook links: same rules as the points page */
 const LOGO = { DraftKings: 'draftkings', FanDuel: 'fanduel', BetMGM: 'betmgm', Caesars: 'caesars' };
 const STATES = ['az','co','ct','dc','ia','il','in','ks','ky','la','ma','md','mi','nc','nh','nj','ny','oh','pa','tn','va','vt','wv','wy'];
-const userState = () => store.get('bb-state') || '';
+const userState = () => store.get('bb-state') || 'in';      // Indiana until you pick another state
 const FALLBACK = { DraftKings: 'https://sportsbook.draftkings.com/leagues/basketball/nba',
                    FanDuel: 'https://sportsbook.fanduel.com/navigation/nba',
                    BetMGM: 'https://sports.{state}.betmgm.com/en/sports/basketball-7/betting/usa-9/nba-6004',

@@ -43,7 +43,7 @@
   // sportsbook logos and links (bet slip where the book supports it; BetMGM and Caesars need your state)
   const LOGO = { DraftKings: 'draftkings', FanDuel: 'fanduel', BetMGM: 'betmgm', Caesars: 'caesars' };
   const STATES = ['az','co','ct','dc','ia','il','in','ks','ky','la','ma','md','mi','nc','nh','nj','ny','oh','pa','tn','va','vt','wv','wy'];
-  const userState = () => store.get('bb-state') || '';
+  const userState = () => store.get('bb-state') || 'in';      // Indiana until you pick another state
   const FALLBACK = { DraftKings: 'https://sportsbook.draftkings.com/leagues/basketball/nba', FanDuel: 'https://sportsbook.fanduel.com/navigation/nba',
                      BetMGM: 'https://sports.{state}.betmgm.com/en/sports/basketball-7/betting/usa-9/nba-6004', Caesars: 'https://sportsbook.caesars.com/us/{state}/bet/basketball' };
   const mgm = url => url && url.replace('//sports.{state}.betmgm.com', '//www.{state}.betmgm.com').replace('.betmgm.com/en/sports?options=', '.betmgm.com/en/sportsapp/?options=');   // BetMGM's app opens only /sportsapp/ links (tested Dec 28)
