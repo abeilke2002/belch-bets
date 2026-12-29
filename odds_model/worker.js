@@ -113,6 +113,8 @@ export default {
     const res = await env.ASSETS.fetch(request);
     const out = new Response(res.body, res);
     out.headers.set('x-robots-tag', 'noindex');
+    // pages, scripts, styles and data: phones recheck every time, so a page never runs with an old cached script
+    if (/(\.(html|js|css|json)|\/)$/.test(url.pathname) || !url.pathname.includes('.')) out.headers.set('cache-control', 'no-cache');
     return out;
   },
 

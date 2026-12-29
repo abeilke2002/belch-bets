@@ -124,6 +124,8 @@ function mgmGroups(left) {
   return Object.entries(g).filter(([, v]) => v.length >= 2).map(([fx, v]) =>
     [v.map(x => x[0]), `https://www.{state}.betmgm.com/en/sportsapp/sports/events/${fx}?options=${v.map(x => x[1]).join(',')}`]);
 }
+// BetMGM's app opens only /sportsapp/ links (same rewrite as app.js's book(); kept here so a phone's stale app.js can't break the page)
+const mgmApp = url => url.replace('//sports.{state}.betmgm.com', '//www.{state}.betmgm.com').replace('.betmgm.com/en/sports?options=', '.betmgm.com/en/sportsapp/?options=');
 // The add-to-slip row: one chip per book (logo, short name, how many bets), each opening that book's slip with its bets
 const SLIP_BOOKS = { DraftKings: ['draftkings', 'DK'], FanDuel: ['fanduel', 'FD'], BetMGM: ['betmgm', 'MGM'], Caesars: ['caesars', 'CZR'] };
 function chip(b, n, url, title) {
@@ -137,7 +139,7 @@ function slipChips(open) {
   for (const b of Object.keys(SLIP_BOOKS)) {
     const P = open.filter(p => p.book === b && p.link);
     if (!P.length) continue;
-    const one = p => chip(b, 1, b === 'BetMGM' ? NL.mgm(p.link) : p.link, `${p.player}: open in ${b}`);
+    const one = p => chip(b, 1, b === 'BetMGM' ? mgmApp(p.link) : p.link, `${p.player}: open in ${b}`);
     if (b === 'BetMGM') {                                   // BetMGM: one chip per game with 2+ bets, the rest one each
       const groups = mgmGroups(P), inGroup = new Set(groups.flatMap(([G]) => G));
       for (const [G, u] of groups) out.push(chip(b, G.length, u, `Add ${G.length} from ${G[0].team}–${G[0].opp || G[0].opponent} to the BetMGM slip`));

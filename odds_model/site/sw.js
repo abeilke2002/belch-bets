@@ -1,6 +1,6 @@
 // The home-screen app's service worker: pages and data from the network when there is one, the last copy when there
 // isn't (so the app still opens on a bad signal), and the noon / 9 AM alerts (push.py sends them).
-const CACHE = 'noonline-v2';
+const CACHE = 'noonline-v3';
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil((async () => {
