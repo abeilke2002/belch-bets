@@ -27,7 +27,7 @@ display:grid;place-items:center;min-height:100vh;margin:0;padding:0 16px;text-al
 if(k)location.href='/?k='+encodeURIComponent(k)}</script></body></html>`;
 
 const MANIFEST = key => ({
-  name: 'The Noon Line', short_name: 'Noon Line', id: '/', start_url: `/?k=${encodeURIComponent(key)}`, scope: '/',
+  name: 'The Noon Line', short_name: 'Noon Line', id: '/', start_url: key ? `/?k=${encodeURIComponent(key)}` : '/', scope: '/',
   display: 'standalone', background_color: '#0b0d10', theme_color: '#0b0d10',
   icons: [{ src: '/img/clock-192.png', sizes: '192x192', type: 'image/png' },
           { src: '/img/clock-512.png', sizes: '512x512', type: 'image/png' },
@@ -86,6 +86,16 @@ export default {
     if (!key) return new Response('VIEW_KEY is not set on the Worker.', { status: 500 });
 
     if (url.pathname === '/api/push/subs' || url.pathname === '/api/push/drop') return pushAdmin(request, env, url.pathname);
+    // Public: the app icon and logos (iPhone's Add to Home Screen fetches the icon without the cookie; a 403 there
+    // gives a plain letter icon), and the manifest, which carries the key only for a browser that already has it.
+    if (url.pathname.startsWith('/img/') && url.pathname.endsWith('.png')) {
+      const res = await env.ASSETS.fetch(request), out = new Response(res.body, res);
+      out.headers.set('x-robots-tag', 'noindex');
+      return out;
+    }
+    if (url.pathname === '/manifest.webmanifest')
+      return new Response(JSON.stringify(MANIFEST(hasCookie(request, key) ? key : null)),
+        { headers: { 'content-type': 'application/manifest+json', 'cache-control': 'no-store' } });
 
     if (url.searchParams.get('k') === key) {               // the private link: remember this browser, then clean the URL
       url.searchParams.delete('k');
@@ -98,8 +108,6 @@ export default {
       return new Response(PRIVATE, { status: 403, headers: { 'content-type': 'text/html; charset=utf-8',
         'cache-control': 'no-store', 'x-robots-tag': 'noindex' } });
 
-    if (url.pathname === '/manifest.webmanifest')
-      return new Response(JSON.stringify(MANIFEST(key)), { headers: { 'content-type': 'application/manifest+json', 'cache-control': 'no-store' } });
     if (url.pathname === '/api/push/subscribe' || url.pathname === '/api/push/unsubscribe') return pushUser(request, env, url.pathname);
 
     const res = await env.ASSETS.fetch(request);
