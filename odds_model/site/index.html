@@ -124,25 +124,40 @@ function mgmGroups(left) {
   return Object.entries(g).filter(([, v]) => v.length >= 2).map(([fx, v]) =>
     [v.map(x => x[0]), `https://www.{state}.betmgm.com/en/sportsapp/sports/events/${fx}?options=${v.map(x => x[1]).join(',')}`]);
 }
-function slipButton(b, P, url, what) {
+// The add-to-slip row: one chip per book (logo, short name, how many bets), each opening that book's slip with its bets
+const SLIP_BOOKS = { DraftKings: ['draftkings', 'DK'], FanDuel: ['fanduel', 'FD'], BetMGM: ['betmgm', 'MGM'], Caesars: ['caesars', 'CZR'] };
+function chip(b, n, url, title) {
   const st = NL.store.get('bb-state'), needState = url.includes('{state}') && !st, u = needState ? '#state' : url.replaceAll('{state}', st || '');
-  const big = P.filter(p => p.stake && p.stake !== 1);
-  return `<div class="slipb"><a class="slipbtn" href="${esc(u)}"${needState ? ` data-url="${esc(url)}" data-name="${esc(b)}"` : ' target="_blank" rel="noopener noreferrer"'}>${NL.book(b, null).replace(/<\/?a[^>]*>/g, '')}<span>${what} ↗</span></a>
-    <span class="small">${b === 'BetMGM' ? 'Stake each one under Straights, not Parlays.' : 'Switch the slip to singles.'}${big.length ? ` ${big.map(p => `${esc(p.player)} is ${p.stake}u`).join(', ')}.` : ''}</span></div>`;
+  const [logo, short] = SLIP_BOOKS[b] || ['', b];
+  return `<a class="slipchip" href="${esc(u)}" title="${esc(title)}" aria-label="${esc(title)}"${needState ? ` data-url="${esc(url)}" data-name="${esc(b)}"`
+    : ' target="_blank" rel="noopener noreferrer"'}>${logo ? `<img src="img/${logo}.png" alt="">` : ''}${esc(short)}<b>${n}</b></a>`;
 }
-function slipButtons(left) {
-  const mgm = mgmGroups(left).map(([P, u]) => slipButton('BetMGM', P, u, `Add ${P.length} from ${esc(P[0].team)}–${esc(P[0].opp || P[0].opponent)} to slip`)).join('');
-  return mgm + Object.keys(MULTI).map(b => {
-    const P = left.filter(p => p.book === b && p.link);
-    if (P.length < 2) return '';
-    let u = null; try { u = MULTI[b](P.map(p => p.link)); } catch (e) {}
-    if (!u) return '';
-    return slipButton(b, P, u, `Add all ${P.length} to slip`);
-  }).join('');
+function slipChips(open) {
+  const out = [];
+  for (const b of Object.keys(SLIP_BOOKS)) {
+    const P = open.filter(p => p.book === b && p.link);
+    if (!P.length) continue;
+    const one = p => chip(b, 1, b === 'BetMGM' ? NL.mgm(p.link) : p.link, `${p.player}: open in ${b}`);
+    if (b === 'BetMGM') {                                   // BetMGM: one chip per game with 2+ bets, the rest one each
+      const groups = mgmGroups(P), inGroup = new Set(groups.flatMap(([G]) => G));
+      for (const [G, u] of groups) out.push(chip(b, G.length, u, `Add ${G.length} from ${G[0].team}–${G[0].opp || G[0].opponent} to the BetMGM slip`));
+      P.filter(p => !inGroup.has(p)).forEach(p => out.push(one(p)));
+      continue;
+    }
+    let u = null;
+    if (P.length > 1 && MULTI[b]) try { u = MULTI[b](P.map(p => p.link)); } catch (e) {}
+    if (u) out.push(chip(b, P.length, u, `Add all ${P.length} to the ${b} slip`));
+    else P.forEach(p => out.push(one(p)));
+  }
+  return out;
 }
 function renderSlips() {
-  const html = slipButtons((DATA.picks || []).filter(isOpen)), el = $('slipbar');
-  el.hidden = !html; el.innerHTML = html;
+  const open = (DATA.picks || []).filter(isOpen), chips = slipChips(open), el = $('slipbar');
+  el.hidden = !chips.length;
+  if (!chips.length) return (el.innerHTML = '');
+  const big = open.filter(p => p.stake && p.stake !== 1), mgm = open.some(p => p.book === 'BetMGM');
+  el.innerHTML = `<div class="sliphead">Add to slip</div><div class="chips">${chips.join('')}</div>
+    <div class="small">Bet each one as a single${mgm ? ' (BetMGM: under Straights)' : ''}.${big.length ? ` ${big.map(p => `${esc(p.player)} is ${p.stake}u`).join(', ')}.` : ''}</div>`;
 }
 
 function betRow(p) {

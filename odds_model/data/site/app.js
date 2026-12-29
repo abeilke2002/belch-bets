@@ -119,5 +119,5 @@
   const mchip = m => `<span class="mchip" style="--mc:var(--m-${m})"><i class="mdot"></i>${MODEL[m].name}</span>`;
 
   root.NL = { $, esc, sgn, pct, odds, cls, cap, longDate, short, weekday, monthName, todayET, tipET, seasonOf, store, getJSON,
-              MODELS, MODEL, marketOf, settled, RES, getFilter, filterSeg, book, statePicker, sum, unitsCI, drawChart, pill, mchip };
+              MODELS, MODEL, marketOf, settled, RES, getFilter, filterSeg, book, statePicker, sum, unitsCI, drawChart, pill, mchip, mgm };
 })(window);
