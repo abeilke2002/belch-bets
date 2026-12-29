@@ -29,9 +29,9 @@ if(k)location.href='/?k='+encodeURIComponent(k)}</script></body></html>`;
 const MANIFEST = key => ({
   name: 'The Noon Line', short_name: 'Noon Line', id: '/', start_url: `/?k=${encodeURIComponent(key)}`, scope: '/',
   display: 'standalone', background_color: '#0b0d10', theme_color: '#0b0d10',
-  icons: [{ src: '/img/icon-192.png', sizes: '192x192', type: 'image/png' },
-          { src: '/img/icon-512.png', sizes: '512x512', type: 'image/png' },
-          { src: '/img/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }] });
+  icons: [{ src: '/img/clock-192.png', sizes: '192x192', type: 'image/png' },
+          { src: '/img/clock-512.png', sizes: '512x512', type: 'image/png' },
+          { src: '/img/clock-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }] });
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json',
   'cache-control': 'no-store' } });
 const subId = async endpoint => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(endpoint)))]

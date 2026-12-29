@@ -35,8 +35,8 @@ def icon(px, path, pad=0.0):
 
 if __name__ == '__main__':
     out = ROOT / 'site' / 'img'
-    icon(180, out / 'apple-touch-icon.png')
-    icon(192, out / 'icon-192.png')
-    icon(512, out / 'icon-512.png')
-    icon(512, out / 'icon-maskable-512.png', pad=0.1)
+    icon(180, out / 'clock-180.png')
+    icon(192, out / 'clock-192.png')
+    icon(512, out / 'clock-512.png')
+    icon(512, out / 'clock-maskable-512.png', pad=0.1)
     print('icons in', out)
