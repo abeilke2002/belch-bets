@@ -74,17 +74,19 @@
 <script>
 const { $, esc, sgn, odds, cls, cap, longDate, short, weekday, todayET, tipET, seasonOf, getJSON, MODELS, MODEL, marketOf,
         settled, getFilter, filterSeg, book, statePicker, sum, pill, mchip } = NL;
-// ?demo: one of today's FanDuel lines shown as an extra bet, on this screen only (to preview the slip buttons)
+// ?demo: a few of today's lines shown as extra bets (one more FanDuel, two DraftKings), on this screen only, to preview
+// the slip buttons
 const DEMO = new URLSearchParams(location.search).has('demo');
 function withDemo(site) {
-  const have = new Set((site.picks || []).map(p => p.player));
+  const want = { FanDuel: 1, DraftKings: 2 }, have = new Set((site.picks || []).map(p => p.player)), add = [];
   for (const r of site.props || []) for (const side of ['over', 'under']) {
     const x = r[side];
-    if (!have.has(r.player) && x && x[1] === 'FanDuel' && x[2])
-      return Object.assign({}, site, { picks: [...(site.picks || []), { date: site.date, player: r.player + ' (DEMO)', team: r.team, opp: r.opp,
-        side: side.toUpperCase(), line: r.line, price: x[0], book: 'FanDuel', link: x[2], market: 'points', edge: 0, stake: 1 }] });
+    if (have.has(r.player) || !x || !x[2] || !want[x[1]]) continue;
+    want[x[1]]--; have.add(r.player);
+    add.push({ date: site.date, player: r.player + ' (DEMO)', team: r.team, opp: r.opp, side: side.toUpperCase(), line: r.line,
+               price: x[0], book: x[1], link: x[2], market: 'points', edge: 0, stake: 1 });
   }
-  return site;
+  return Object.assign({}, site, { picks: [...(site.picks || []), ...add] });
 }
 let DATA = null, LATEST = null, LATEST_SITE = null, DATES = [], LEDGER = [], SITE_LEDGER = [];
 
