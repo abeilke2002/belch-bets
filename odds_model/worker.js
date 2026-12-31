@@ -55,7 +55,9 @@ async function pushAdmin(request, env, path, url) {
     for (const id of ids.slice(0, 100)) if (/^[0-9a-f]{32}$/.test(id)) await env.PUSH.delete('sub:' + id);
     return json({ dropped: ids.length });
   }
-  if (path === '/api/push/finals') return json(await finalsTick(env, { dry: url.searchParams.has('dry') }));   // check by hand
+  if (path === '/api/push/finals') {                     // check by hand
+    try { return json(await finalsTick(env, { dry: url.searchParams.has('dry') })); } catch (e) { return json({ error: e.message }, 502); }
+  }
   return json({ error: 'not found' }, 404);
 }
 
@@ -110,7 +112,19 @@ async function sendToAll(env, payload, kind) {
 
 /* ---------- game-final alerts: as each game with a bet ends, its bets graded from ESPN's box score ----------
    Same grading as the Today page's live view (display only: the 9 AM results run grades the record). Once per game. */
-const ESPN = 'https://site.web.api.espn.com/apis/site/v2/sports/basketball/nba';
+const ESPN_HOSTS = ['https://site.api.espn.com', 'https://site.web.api.espn.com'];
+// ESPN JSON (scoreboard / summary), trying both hosts with browser-like headers; ESPN answers some requests with an HTML page
+async function espn(path) {
+  let last = '';
+  for (const host of ESPN_HOSTS) {
+    const r = await fetch(`${host}/apis/site/v2/sports/basketball/nba/${path}`, { headers: { accept: 'application/json',
+      'user-agent': 'Mozilla/5.0 (compatible; NoonLine/1.0)' } });
+    const text = await r.text();
+    if (r.ok && text.trimStart().startsWith('{')) return JSON.parse(text);
+    last = `${host} ${r.status} ${text.slice(0, 60).replace(/\s+/g, ' ')}`;
+  }
+  throw new Error(`ESPN ${path}: ${last}`);
+}
 const ESPN_TEAM = { GSW: 'GS', NOP: 'NO', NYK: 'NY', SAS: 'SA', UTA: 'UTAH', WAS: 'WSH' };
 const OURS = Object.fromEntries(Object.entries(ESPN_TEAM).map(([a, b]) => [b, a]));       // ESPN's code -> the site's
 const UNIT = { points: 'pts', rebounds: 'reb', assists: 'ast' };
@@ -126,14 +140,14 @@ async function finalsTick(env, { dry = false } = {}) {
   const market = b => b.market || 'points';
   const official = p => ledger.find(b => b.date === site.date && b.player === p.player && market(b) === market(p) && b.side === p.side && SETTLED.includes(b.result));
   if (!picks.length || picks.every(official)) return [];
-  const sb = await (await fetch(`${ESPN}/scoreboard?dates=${site.date.replaceAll('-', '')}`)).json();
+  const sb = await espn(`scoreboard?dates=${site.date.replaceAll('-', '')}`);
   const events = (sb.events || []).map(e => ({ id: e.id, state: e.status?.type?.state,
     teams: (e.competitions?.[0]?.competitors || []).map(c => ({ abbr: c.team?.abbreviation, score: c.score, home: c.homeAway === 'home' })) }));
   const eventFor = p => { const t = ESPN_TEAM[p.team] || p.team; return events.find(e => e.teams.some(x => x.abbr === t)); };
   const finals = [...new Set(picks.map(eventFor).filter(e => e && e.state === 'post').map(e => e.id))];
   const graded = new Map();
   for (const id of finals) {
-    const d = await (await fetch(`${ESPN}/summary?event=${id}`)).json();
+    const d = await espn(`summary?event=${id}`);
     const players = {};
     for (const team of d.boxscore?.players || []) for (const blk of team.statistics || []) for (const a of blk.athletes || []) {
       const st = a.stats && a.stats.length ? Object.fromEntries((blk.keys || []).map((k, i) => [k, a.stats[i]])) : null;
