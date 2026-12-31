@@ -156,8 +156,11 @@ function slipLinks(open) {
   }
   return out;
 }
+// only bets whose game hasn't tipped: once it starts, the pregame line is gone
+const notStarted = p => !p.commence_time || Date.parse(p.commence_time) > Date.now();
 function renderSlips() {
-  const open = (DATA.picks || []).filter(isOpen), links = slipLinks(open), fab = $('slipfab');
+  if (!DATA) return;
+  const open = (DATA.picks || []).filter(p => isOpen(p) && notStarted(p)), links = slipLinks(open), fab = $('slipfab');
   fab.hidden = !links.length;
   document.body.classList.toggle('has-fab', !!links.length);
   if (!links.length) { closeSheet(true); return; }
@@ -183,6 +186,7 @@ function closeSheet(now) {
   if (now) sh.hidden = true; else setTimeout(() => { if (!sh.classList.contains('open')) sh.hidden = true; }, 260);
 }
 $('slipfab').addEventListener('click', openSheet);
+setInterval(renderSlips, 60e3);                              // drop each bet from the slip button as its game tips
 $('slipsheet').addEventListener('click', e => { if (e.target.closest('[data-close]')) { closeSheet(); $('slipfab').focus(); } });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
 
