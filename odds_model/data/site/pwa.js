@@ -1,5 +1,5 @@
 // The home-screen app: registers the service worker (sw.js), runs the alerts switch and alert choices on the Today page,
-// keeps the icon's badge (today's bets still to be decided), refreshes when you come back to a stale page, and, in the
+// keeps the icon's badge (alerts not yet seen; cleared when the app opens), refreshes when you come back to a stale page, and, in the
 // app only, puts Today / Results / Board in a tab bar at the bottom and reloads the page when you pull down from the top.
 // iPhone: alerts need the site added to the Home Screen (Share, Add to Home Screen) and opened from there (iOS 16.4+).
 (() => {
@@ -16,7 +16,7 @@
                                              credentials: 'same-origin' }).then(r => { if (!r.ok) throw new Error('sign-up failed (' + r.status + ')'); return r.json(); });
   const reg = 'serviceWorker' in navigator ? navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => null) : Promise.resolve(null);
   const todayET = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date());
-  let PREFS = null;                                        // this phone's alert choices, from the server
+  let PREFS = null, ALERT_STATE = null;                    // this phone's alert choices, from the server; on / off / ...
 
   /* ---------- alerts ---------- */
   async function current() {
@@ -44,8 +44,8 @@
   }
 
   async function render() {
-    const foot = document.getElementById('alerts'), card = document.getElementById('alertcard');
-    if (!foot && !card) return;
+    const foot = document.getElementById('alerts'), card = document.getElementById('alertcard'), set = document.getElementById('set-alerts');
+    if (!foot && !card && !set) return;
     let state;
     if (!canPush) state = ios && !standalone ? 'install' : 'none';
     else if (Notification.permission === 'denied') state = 'denied';
@@ -60,6 +60,8 @@
       on: `Alerts on. <button class="textbtn" data-alerts="off">Turn off</button>${choices}`,
     };
     if (foot) { foot.innerHTML = T[state]; foot.hidden = !T[state]; }
+    if (set) set.innerHTML = state === 'none' ? '<p class="small">This browser can’t get alerts.</p>' : `<p class="setnote">${T[state]}</p>`;
+    ALERT_STATE = state;
     if (card) {
       const later = (() => { try { return localStorage.getItem(DISMISS); } catch (e) { return null; } })();
       card.hidden = !(standalone && state === 'off' && !later);
@@ -89,16 +91,11 @@
     if (sub) PREFS = (await post('/api/push/subscribe', { subscription: sub.toJSON() }).catch(() => ({}))).prefs || null;
   })();
 
-  /* ---------- icon badge: today's bets still to be decided (alerts also set it: noon, each final, 9 AM) ---------- */
+  /* ---------- icon badge: alerts you haven't seen (sw.js adds one per alert); opening the app clears it ---------- */
   async function badge() {
-    if (!('setAppBadge' in navigator) || !granted()) return;
     try {
-      const site = await (await fetch('/picks.json', { cache: 'no-store' })).json();
-      const done = new Set((site.record?.ledger || []).filter(b => b.date === site.date && ['win', 'loss', 'push', 'void'].includes(b.result))
-        .map(b => `${b.market || 'points'}|${b.player}|${b.side}`));
-      const open = site.date !== todayET() ? [] : (site.picks || []).filter(p => !done.has(`${p.market || 'points'}|${p.player}|${p.side}`) &&
-        (!p.commence_time || Date.now() < Date.parse(p.commence_time) + 3 * 3600e3));      // a game ~3 hours after tip is over
-      await (open.length ? navigator.setAppBadge(open.length) : navigator.clearAppBadge());
+      if ('caches' in window) await (await caches.open('noonline-meta')).put('/__unread', new Response('0'));
+      if ('clearAppBadge' in navigator) await navigator.clearAppBadge();
     } catch (e) { /* no badge is fine */ }
   }
 
@@ -112,10 +109,10 @@
   version().then(v => { LOADED = v; });
   document.addEventListener('visibilitychange', async () => {
     if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
-    if (!hiddenAt || Date.now() - hiddenAt < 30e3) return;              // a quick app switch: leave the page alone
+    if (!hiddenAt || Date.now() - hiddenAt < 30e3) return badge();      // a quick app switch: leave the page alone
     const v = await version();
-    if (todayET() !== LOADED_DAY || (v && LOADED && v !== LOADED)) return location.reload();
     badge();
+    if (todayET() !== LOADED_DAY || (v && LOADED && v !== LOADED)) return location.reload();
   });
 
   /* ---------- the app's tab bar ---------- */
@@ -190,6 +187,96 @@
     }, { passive: true });
   }
 
-  const ready = () => { tabbar(); pullToRefresh(); resync.finally(render); badge(); };
+  /* ---------- settings: one sheet behind a gear (alerts, your state, unit size, dollars) ---------- */
+  const STATES = ['az','co','ct','dc','ia','il','in','ks','ky','la','ma','md','mi','nc','nh','nj','ny','oh','pa','tn','va','vt','wv','wy'];
+  const ls = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} } };
+  const stateOpts = cur => STATES.map(c => `<option value="${c}"${c === cur ? ' selected' : ''}>${c.toUpperCase()}</option>`).join('');
+  function sheetOpen(sh) { sh.hidden = false; requestAnimationFrame(() => { sh.classList.add('open'); sh.querySelector('.panel').focus({ preventScroll: true }); }); }
+  function sheetClose(sh, then) { sh.classList.remove('open'); setTimeout(() => { if (!sh.classList.contains('open')) { sh.hidden = true; then && then(); } }, 260); }
+  function settings() {
+    const slot = document.querySelector('header.top .controls');
+    if (!slot || document.getElementById('setsheet')) return;
+    const gear = document.createElement('button');
+    gear.className = 'icon gearbtn'; gear.type = 'button'; gear.setAttribute('aria-label', 'Settings'); gear.setAttribute('aria-haspopup', 'dialog');
+    gear.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>';
+    slot.appendChild(gear);
+    const sh = document.createElement('div');
+    sh.className = 'slipsheet setsheet'; sh.id = 'setsheet'; sh.hidden = true;
+    sh.setAttribute('role', 'dialog'); sh.setAttribute('aria-modal', 'true'); sh.setAttribute('aria-labelledby', 'set-title');
+    sh.innerHTML = `<div class="scrim" data-close></div><div class="panel" tabindex="-1"><div class="grab" aria-hidden="true"></div>
+      <h3 id="set-title">Settings <button class="textbtn" type="button" data-close>Done</button></h3>
+      <div class="setgrp"><h4>Alerts</h4><div id="set-alerts"></div></div>
+      <div class="setgrp"><h4>Sportsbook links</h4>
+        <label class="setrow"><span>Your state<small>BetMGM and Caesars links need it</small></span><select id="set-state">${stateOpts(ls.get('bb-state') || 'in')}</select></label></div>
+      <div class="setgrp"><h4>Results</h4>
+        <label class="setrow"><span>Unit size<small>What one unit is to you</small></span><span class="dollar">$<input id="set-unit" type="number" inputmode="numeric" min="0" step="5" placeholder="50" value="${ls.get('bb-unit') || ''}"></span></label>
+        <label class="setrow"><span>Show dollars<small>Instead of units, everywhere</small></span><input type="checkbox" class="switch" id="set-money"${ls.get('bb-money') === '1' ? ' checked' : ''}></label></div>
+      <div class="setgrp"><a class="setrow link" href="method.html">How it works<span>›</span></a><button class="setrow link" type="button" data-guide>Show the welcome guide<span>›</span></button></div>
+    </div>`;
+    document.body.appendChild(sh);
+    let changed = false;
+    const unit = sh.querySelector('#set-unit'), money = sh.querySelector('#set-money');
+    sh.querySelector('#set-state').onchange = e => { ls.set('bb-state', e.target.value); changed = true; };
+    unit.oninput = () => { ls.set('bb-unit', String(Math.max(0, +unit.value || 0) || '')); changed = true; };
+    money.onchange = () => {
+      if (money.checked && !(+unit.value > 0)) { unit.value = 50; ls.set('bb-unit', '50'); }   // dollars need a unit size
+      ls.set('bb-money', money.checked ? '1' : '0'); changed = true;
+    };
+    const close = () => sheetClose(sh, () => { if (changed) location.reload(); });   // links and numbers redraw with the new settings
+    gear.onclick = () => { changed = false; render(); sheetOpen(sh); };
+    sh.addEventListener('click', e => {
+      if (e.target.closest('[data-close]')) close();
+      if (e.target.closest('[data-guide]')) { sheetClose(sh); guide(true); }
+    });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && !sh.hidden) close(); });
+  }
+
+  /* ---------- the first-open guide: Home Screen, alerts, your state (once per phone; Settings can show it again) ---------- */
+  const GUIDE = 'bb-guide';
+  async function guide(force) {
+    const today = /^\/(index\.html)?$/.test(location.pathname);
+    if (!force && (!today || ls.get(GUIDE))) return;
+    if (!force && standalone && granted()) { ls.set(GUIDE, '1'); return; }          // already set up (alerts on): skip it
+    await resync.catch(() => {});
+    const alertsOff = canPush && Notification.permission === 'default' || (canPush && granted() && !(await current()));
+    const steps = [];
+    if (!standalone) steps.push({ h: 'Put it on your Home Screen', b: ios
+      ? 'Tap <b>Share</b> <span class="shareico">⎋</span> at the bottom of Safari, then <b>Add to Home Screen</b>. Open The Noon Line from your Home Screen: it works like an app, and that’s where alerts come from.'
+      : 'Open your browser’s menu and choose <b>Install app</b> or <b>Add to Home screen</b>. It opens like an app, with alerts.', go: 'Next' });
+    if (standalone && alertsOff) steps.push({ h: 'Get the bets at noon', b: 'An alert when the day’s bets post at noon, one as each game ends, and the results at 9 AM. You can pick which in Settings.',
+      go: 'Turn on alerts', act: async () => { try { await turnOn(); } catch (e) {} }, skip: 'Not now' });
+    steps.push({ h: 'Your state', b: 'Sportsbook links open your state’s BetMGM and Caesars. Optional: your unit size, to see results in dollars.',
+      form: true, go: 'Done' });
+    const el = document.createElement('div');
+    el.className = 'guide'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Welcome');
+    document.body.appendChild(el);
+    let i = 0;
+    const done = () => { ls.set(GUIDE, '1'); el.classList.remove('in'); setTimeout(() => el.remove(), 250); };
+    const show = () => {
+      const st = steps[i];
+      el.innerHTML = `<div class="gwrap"><div class="gdots">${steps.map((_, j) => `<i${j === i ? ' class="on"' : ''}></i>`).join('')}</div>
+        <img src="/img/clock-192.png" alt="" class="gicon"><p class="gk">Welcome to The Noon Line</p><h2>${st.h}</h2><p class="gb">${st.b}</p>
+        ${st.form ? `<div class="gform"><label>State <select id="g-state">${stateOpts(ls.get('bb-state') || 'in')}</select></label>
+          <label>Unit size <span class="dollar">$<input id="g-unit" type="number" inputmode="numeric" min="0" step="5" placeholder="optional" value="${ls.get('bb-unit') || ''}"></span></label></div>` : ''}
+        <button class="slipbtn ggo" type="button">${st.go}</button>${st.skip ? `<button class="textbtn gskip" type="button">${st.skip}</button>` : ''}
+        <button class="textbtn gclose" type="button" aria-label="Close">✕</button></div>`;
+      el.querySelector('.ggo').onclick = async () => {
+        if (st.act) await st.act();
+        if (st.form) {
+          const s0 = ls.get('bb-state') || 'in', s1 = el.querySelector('#g-state').value, u = +el.querySelector('#g-unit').value || 0;
+          ls.set('bb-state', s1);
+          if (u > 0) { ls.set('bb-unit', String(u)); ls.set('bb-money', '1'); }
+          done(); if (s1 !== s0 || u > 0) location.reload(); return;
+        }
+        i++; show();
+      };
+      el.querySelector('.gskip')?.addEventListener('click', () => { try { localStorage.setItem(DISMISS, '1'); } catch (e) {} i++; show(); });
+      el.querySelector('.gclose').onclick = done;
+    };
+    show();
+    requestAnimationFrame(() => el.classList.add('in'));
+  }
+
+  const ready = () => { tabbar(); pullToRefresh(); settings(); resync.finally(render); badge(); setTimeout(() => guide(false), 400); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready); else ready();
 })();

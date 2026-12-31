@@ -99,7 +99,7 @@ function renderSelected() {
   $('sel-note').textContent = isLive(SEASON)
     ? `The bets the site posted this season${CORRECTED && f !== 'points' ? ', with Nov 7 and 8 as re-made after a model fix' : ''}.`
     : (f === 'all' ? 'All three models\' backtests together.' : (PAST[f]?.[SEASON]?.note || '').split('. Retrained')[0] + '.');
-  const figs = t.n ? [[`${sgn(t.units)}u`, 'units', cls(t.units)], [`${t.wins}–${t.losses}`, 'record'], [pct(t.wins / t.n), 'win rate'],
+  const figs = t.n ? [[NL.money(t.units, 1), NL.dollars() ? 'profit' : 'units', cls(t.units)], [`${t.wins}–${t.losses}`, 'record'], [pct(t.wins / t.n), 'win rate'],
                       [`${sgn(t.roi * 100)}%`, 'return per unit risked'], ...(ci ? [[`± ${Math.round(ci.pm)}u`, '95% range']] : [])]
                    : [['–', 'no settled bets yet']];
   $('figs').innerHTML = figs.map(([v, k, c]) => `<div class="fig"><span class="n ${c || ''}">${v}</span><span class="k">${k}</span></div>`).join('');
@@ -112,7 +112,7 @@ function renderTable() {
   $('ms-body').innerHTML = rows.map(m => `<tr><td><span class="rowname"><i class="mdot" style="--mc:var(--m-${m})"></i>${label(m)}</span></td>${SEASONS.map(s => {
     const B = betsFor(m, s), t = sum(B), ci = isLive(s) ? null : unitsCI(B);
     return `<td class="r cell${m === f && s === SEASON ? ' sel' : ''}" data-m="${m}" data-s="${s}" title="Show ${label(m)} ${s}">
-      ${t.n ? `<span class="u ${cls(t.units)}">${sgn(t.units)}u</span><span class="k">${t.wins}–${t.losses}${ci ? ` · ±${Math.round(ci.pm)}` : ''}</span>` : '<span class="muted">–</span>'}</td>`;
+      ${t.n ? `<span class="u ${cls(t.units)}">${NL.money(t.units, 1)}</span><span class="k">${t.wins}–${t.losses}${ci ? ` · ±${Math.round(ci.pm)}` : ''}</span>` : '<span class="muted">–</span>'}</td>`;
   }).join('')}</tr>`).join('');
   $('ms-body').querySelectorAll('td.cell').forEach(td => td.onclick = () => {
     store.set('bb-filter', td.dataset.m); SEASON = td.dataset.s; store.set('bb-season', SEASON);
@@ -126,7 +126,7 @@ const playRow = (b, f) => `<div class="brow">
     <div class="small">${f === 'all' ? mchip(marketOf(b)) + ' · ' : ''}${esc(b.team)} vs ${esc(b.opp ?? b.opponent)}</div></div>
   <div class="bet"><div class="bl">${cap(b.side)} ${b.line} ${unitOf(b)}${b.stake && b.stake !== 1 ? ` <span class="stake">· ${b.stake}u</span>` : ''}</div>
     <div class="px"><span class="price">${odds(b.price)}</span><span>${esc(b.book)}</span></div></div>
-  <div class="rs">${pill(b.result)}${settled(b.result) ? `<span class="small">${b.points != null ? `${b.points} ${unitOf(b)} · ` : ''}<span class="${cls(b.units)}">${sgn(b.units, 2)}u</span></span>` : ''}</div></div>`;
+  <div class="rs">${pill(b.result)}${settled(b.result) ? `<span class="small">${b.points != null ? `${b.points} ${unitOf(b)} · ` : ''}<span class="${cls(b.units)}">${NL.money(b.units)}</span></span>` : ''}</div></div>`;
 
 /* the calendar: one square per night, tinted by its units (green up, red down, stronger with size) */
 let CAL_MONTH = null, CAL_DAYS = {};
@@ -142,7 +142,7 @@ function renderCal() {
   const first = new Date(y, m - 1, 1).getDay(), n = new Date(y, m, 0).getDate(), today = todayET();
   const t = sum(B.filter(b => b.date.startsWith(CAL_MONTH)));
   $('cal-title').textContent = monthName(CAL_MONTH);
-  $('cal-sum').innerHTML = t.n ? `${t.wins}–${t.losses} · <span class="${cls(t.units)}">${sgn(t.units, 2)}u</span>` : 'pending';
+  $('cal-sum').innerHTML = t.n ? `${t.wins}–${t.losses} · <span class="${cls(t.units)}">${NL.money(t.units)}</span>` : 'pending';
   $('cal-prev').disabled = i <= 0; $('cal-next').disabled = i >= months.length - 1;
   $('cal-prev').onclick = () => { CAL_MONTH = months[i - 1]; renderCal(); };
   $('cal-next').onclick = () => { CAL_MONTH = months[i + 1]; renderCal(); };
@@ -152,15 +152,15 @@ function renderCal() {
     if (!D) { h += `<span class="d${today_}">${d}</span>`; continue; }
     const u = sum(D), open = D.some(b => !settled(b.result)), a = (0.14 + Math.min(Math.abs(u.units) / 5, 1) * 0.42).toFixed(2);
     const bg = !u.n || Math.abs(u.units) < 0.005 ? '' : u.units > 0 ? `background:rgba(92,198,140,${a})` : `background:rgba(238,109,100,${a})`;
-    const label = `${short(date)}: ${u.n ? `${u.wins}–${u.losses}, ${sgn(u.units, 2)} units` : ''}${open ? `${u.n ? ', ' : ''}${D.filter(b => !settled(b.result)).length} pending` : ''}`;
-    h += `<button type="button" class="d bet${today_}" data-date="${date}" style="${bg}" aria-label="${esc(label)}">${d}<b>${u.n ? sgn(u.units, 1) : '…'}</b></button>`;
+    const label = `${short(date)}: ${u.n ? `${u.wins}–${u.losses}, ${NL.money(u.units)}` : ''}${open ? `${u.n ? ', ' : ''}${D.filter(b => !settled(b.result)).length} pending` : ''}`;
+    h += `<button type="button" class="d bet${today_}" data-date="${date}" style="${bg}" aria-label="${esc(label)}">${d}<b>${u.n ? (NL.dollars() ? NL.money(u.units) : sgn(u.units, 1)) : '…'}</b></button>`;
   }
   $('cal').innerHTML = h;
 }
 function openDay(date) {
   const D = CAL_DAYS[date] || [], u = sum(D), f = getFilter();
   $('ds-body').innerHTML = `<h3 id="ds-title">${esc(NL.longDate(date))} <button class="textbtn" type="button" data-close>Done</button></h3>
-    <p class="small">${u.n ? `${u.wins}–${u.losses} · <span class="${cls(u.units)}">${sgn(u.units, 2)}u</span>` : 'Pending'} · ${D.length} bet${D.length === 1 ? '' : 's'}</p>
+    <p class="small">${u.n ? `${u.wins}–${u.losses} · <span class="${cls(u.units)}">${NL.money(u.units)}</span>` : 'Pending'} · ${D.length} bet${D.length === 1 ? '' : 's'}</p>
     <div class="blist plays2">${D.map(b => playRow(b, f)).join('')}</div>`;
   const sh = $('daysheet'); sh.hidden = false; sh.querySelector('.panel').scrollTop = 0;
   requestAnimationFrame(() => { sh.classList.add('open'); sh.querySelector('.panel').focus({ preventScroll: true }); });
@@ -193,11 +193,11 @@ function renderPlays() {
     bets.forEach(b => (days[b.date] ||= []).push(b));
     const body = Object.entries(days).map(([d, D]) => {
       const u = sum(D), open = D.some(b => !settled(b.result));
-      const head = `${short(d)} · ${u.n ? `${u.wins}–${u.losses} · <span class="${cls(u.units)}">${sgn(u.units, 2)}u</span>` : ''}${open ? `${u.n ? ' · ' : ''}pending` : ''}`;
+      const head = `${short(d)} · ${u.n ? `${u.wins}–${u.losses} · <span class="${cls(u.units)}">${NL.money(u.units)}</span>` : ''}${open ? `${u.n ? ' · ' : ''}pending` : ''}`;
       return `<div class="dhead">${head}</div>` + D.map(b => playRow(b, f)).join('');
     }).join('');
     return `<details class="month"${i === 0 ? ' open' : ''}><summary><span class="t">${monthName(mo)}</span>
-      <span class="m">${t.wins}–${t.losses} · <span class="${cls(t.units)}">${sgn(t.units, 2)}u</span></span></summary>
+      <span class="m">${t.wins}–${t.losses} · <span class="${cls(t.units)}">${NL.money(t.units)}</span></span></summary>
       <div class="blist plays2">${body}</div></details>`;
   }).join('') || '<p class="muted">No bets yet.</p>';
 }

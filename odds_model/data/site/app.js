@@ -17,6 +17,14 @@
   const seasonOf = d => { const [y, mo] = d.split('-').map(Number), s = mo >= 8 ? y : y - 1; return `${s}-${String((s + 1) % 100).padStart(2, '0')}`; };
   const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
                   set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
+  // units or dollars (Settings: a unit size and "show dollars"), for every result on the site
+  const unitSize = () => +store.get('bb-unit') || 0;
+  const dollars = () => store.get('bb-money') === '1' && unitSize() > 0;
+  const money = (u, d = 2) => {
+    if (!dollars()) return sgn(u, d) + 'u';
+    const v = Math.round(Math.abs(u) * unitSize());
+    return (v === 0 ? '' : u > 0 ? '+' : '−') + '$' + v.toLocaleString('en-US');
+  };
   async function getJSON(p) { const r = await fetch(p, { cache: 'no-store' }); if (!r.ok) throw new Error(p + ' ' + r.status); return r.json(); }
 
   const MODELS = [{ m: 'points', name: 'Points', unit: 'pts', page: 'points.html', file: 'seasons.json', note: 'Both sides' },
@@ -110,7 +118,7 @@
       hv.querySelector('.dot').setAttribute('cx', X(i)); hv.querySelector('.dot').setAttribute('cy', Y(pts[i]));
       svg.classList.add('hover'); tip.hidden = false;
       tip.style.left = (X(i) / W * 100) + '%'; tip.style.top = (Y(pts[i]) / H * r.height) + 'px';
-      tip.innerHTML = `${short(days[i - 1])}: ${sgn(by[days[i - 1]], 2)}u · season ${sgn(pts[i])}u`;
+      tip.innerHTML = `${short(days[i - 1])}: ${money(by[days[i - 1]])} · season ${money(pts[i], 1)}`;
     });
     svg.querySelector('.hit').addEventListener('pointerleave', () => { svg.classList.remove('hover'); tip.hidden = true; });
   }
@@ -119,5 +127,6 @@
   const mchip = m => `<span class="mchip" style="--mc:var(--m-${m})"><i class="mdot"></i>${MODEL[m].name}</span>`;
 
   root.NL = { $, esc, sgn, pct, odds, cls, cap, longDate, short, weekday, monthName, todayET, tipET, seasonOf, store, getJSON,
-              MODELS, MODEL, marketOf, settled, RES, getFilter, filterSeg, book, statePicker, sum, unitsCI, drawChart, pill, mchip, mgm };
+              MODELS, MODEL, marketOf, settled, RES, getFilter, filterSeg, book, statePicker, sum, unitsCI, drawChart, pill, mchip, mgm,
+              money, dollars, unitSize };
 })(window);

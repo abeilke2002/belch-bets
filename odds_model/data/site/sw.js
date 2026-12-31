@@ -1,11 +1,11 @@
 // The home-screen app's service worker: pages and data from the network when there is one, the last copy when there
 // isn't (so the app still opens on a bad signal), and the noon / 9 AM alerts (push.py sends them).
-const CACHE = 'noonline-v5';
+const CACHE = 'noonline-v6', META = 'noonline-meta';   // META: the unread-alert count behind the icon badge
 const WAIT = 2500;           // on a slow signal, show the last copy after this long (the fresh one still lands in the cache)
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil((async () => {
-  for (const k of await caches.keys()) if (k !== CACHE) await caches.delete(k);
+  for (const k of await caches.keys()) if (k !== CACHE && k !== META) await caches.delete(k);
   await self.clients.claim();
 })()));
 
@@ -31,12 +31,17 @@ self.addEventListener('fetch', e => {
   })());
 });
 
+// the icon badge counts alerts not yet seen (like any app): each alert adds one, opening the app (pwa.js) clears it
+async function bumpBadge() {
+  if (!self.navigator.setAppBadge) return;
+  const c = await caches.open(META), r = await c.match('/__unread'), n = (r ? +(await r.text()) || 0 : 0) + 1;
+  await c.put('/__unread', new Response(String(n)));
+  await self.navigator.setAppBadge(n);
+}
 self.addEventListener('push', e => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch (_) { d = { body: e.data ? e.data.text() : '' }; }
-  const badge = typeof d.badge !== 'number' || !self.navigator.setAppBadge ? null       // the icon's count of bets still to play
-    : (d.badge > 0 ? self.navigator.setAppBadge(d.badge) : self.navigator.clearAppBadge()).catch(() => {});
-  e.waitUntil(Promise.all([badge, self.registration.showNotification(d.title || 'The Noon Line', {
+  e.waitUntil(Promise.all([bumpBadge().catch(() => {}), self.registration.showNotification(d.title || 'The Noon Line', {
     body: d.body || '', tag: d.tag || undefined, data: { url: d.url || '/' }, icon: '/img/clock-192.png' })]));
 });
 

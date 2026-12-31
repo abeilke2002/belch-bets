@@ -98,7 +98,7 @@
     const M = MODEL[marketOf(p)], unit = M.unit, R = result(p), live = LIVE_STATE[liveKey(p)];
     const be = p.be ?? (p.price > 0 ? 100 / (p.price + 100) : -p.price / (-p.price + 100)), edge = p.p != null ? p.p - be : p.edge;
     const floorBe = p.p != null ? p.p - 0.02 : null, floor = floorBe > 0 && floorBe < 1 ? american(floorBe) : null;
-    const status = settled(R?.result) ? `${NL.pill(R.result)}${R.points != null ? ` <span class="small">${R.points} ${unit} · <span class="${cls(R.units)}">${sgn(R.units, 2)}u</span></span>` : ''}`
+    const status = settled(R?.result) ? `${NL.pill(R.result)}${R.points != null ? ` <span class="small">${R.points} ${unit} · <span class="${cls(R.units)}">${NL.money(R.units)}</span></span>` : ''}`
       : live && live.v != null ? `<span class="small"><b>${live.v}</b> ${unit} · ${esc(live.min || '')} min · ${esc(live.detail || '')}</span>` : '';
     const tip = tipET(p.commence_time);
     return `<h3 id="bs-title">${esc(p.player)} <button class="textbtn" type="button" data-close>Done</button></h3>
@@ -219,7 +219,7 @@
       c.fillStyle = col; c.textAlign = 'center'; c.fillText(label, px + pw / 2, py + ph / 2 + 11 * k);
       if (st.v != null) {
         c.font = `500 ${Math.round(26 * k)}px ${F}`; c.fillStyle = C.muted; c.textAlign = 'right';
-        c.fillText(`${st.v} ${M.unit}${st.u != null ? ` · ${sgn(st.u, 2)}u` : ''}`, W - 72, py + ph + 34 * k);
+        c.fillText(`${st.v} ${M.unit}${st.u != null ? ` · ${NL.money(st.u)}` : ''}`, W - 72, py + ph + 34 * k);
       }
       c.textAlign = 'left';
     });
@@ -233,7 +233,7 @@
     c.font = `800 56px ${F}`;
     if (w + l) {
       c.fillStyle = C.ink; c.fillText(`${w}–${l}`, 72, H - 84);
-      c.fillStyle = u >= 0 ? C.win : C.loss; c.fillText(`${sgn(u, 2)}u`, 72 + c.measureText(`${w}–${l}  `).width, H - 84);
+      c.fillStyle = u >= 0 ? C.win : C.loss; c.fillText(NL.money(u), 72 + c.measureText(`${w}–${l}  `).width, H - 84);
     } else { c.font = `600 36px ${F}`; c.fillStyle = C.ink2; c.fillText('Every bet at the noon price', 72, H - 92); }
     c.font = `500 30px ${F}`; c.fillStyle = C.muted; c.textAlign = 'right'; c.fillText('@NoonLineNBA', W - 72, H - 88);
     return new Promise(r => cv.toBlob(r, 'image/png'));
@@ -267,4 +267,93 @@
       const a = document.createElement('a'); a.href = URL_; a.download = FILE.name; document.body.appendChild(a); a.click(); a.remove();
     }
   });
+
+  /* ---------- the morning recap: last night as full-screen slides (opens itself once in the app; a Recap button after) ---------- */
+  const recapBtn = document.createElement('button');
+  recapBtn.className = 'sharebtn'; recapBtn.type = 'button'; recapBtn.hidden = true;
+  recapBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>Recap';
+  shareBtn.parentNode.insertBefore(recapBtn, shareBtn);
+  const settledDay = () => { const P = DATA?.picks || []; return P.length > 0 && P.every(p => settled(result(p)?.result)); };
+  const recapReady = () => {
+    recapBtn.hidden = !settledDay();
+    const app = document.documentElement.classList.contains('app');
+    if (app && settledDay() && DATA.date === LATEST && DATA.date < NL.todayET() && NL.store.get('bb-recap') !== DATA.date) {
+      NL.store.set('bb-recap', DATA.date);
+      setTimeout(recap, 500);
+    }
+  };
+  document.addEventListener('nl:day', recapReady);
+  recapBtn.addEventListener('click', () => recap());
+
+  function seasonLine() {
+    const season = NL.seasonOf(DATA.date), by = {};
+    for (const b of SITE_LEDGER) if (NL.seasonOf(b.date) === season && b.date <= DATA.date && settled(b.result)) by[b.date] = (by[b.date] || 0) + (b.units || 0);
+    const days = Object.keys(by).sort();
+    let c = 0; const pts = [0, ...days.map(d => (c += by[d]))];
+    const W = 320, H = 120, lo = Math.min(0, ...pts), hi = Math.max(0, ...pts), X = i => i / Math.max(pts.length - 1, 1) * W, Y = v => 8 + (1 - (v - lo) / (hi - lo || 1)) * (H - 16);
+    const line = pts.map((v, i) => `${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(' ');
+    return { svg: `<svg class="rc-chart" viewBox="0 0 ${W} ${H}" aria-hidden="true"><line x1="0" x2="${W}" y1="${Y(0)}" y2="${Y(0)}"/><polyline points="${line}"/><circle cx="${X(pts.length - 1)}" cy="${Y(c)}" r="5"/></svg>`,
+             t: NL.sum(SITE_LEDGER.filter(b => NL.seasonOf(b.date) === season && b.date <= DATA.date)), season };
+  }
+
+  function recap() {
+    if (!settledDay()) return;
+    const picks = DATA.picks.slice().sort((a, b) => (a.commence_time || '').localeCompare(b.commence_time || '') || b.edge - a.edge);
+    const R = picks.map(result), t = NL.sum(R), S = seasonLine();
+    const day = new Date(DATA.date + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+    const slides = [
+      { cls: t.units >= 0 ? 'up' : 'down', html: `<p class="rk">${esc(day)}</p><h2>${DATA.date === LATEST ? 'Last night' : 'That night'}</h2>
+        <div class="rbig">${t.wins}–${t.losses}</div><div class="rmoney ${cls(t.units)}">${NL.money(t.units)}</div>
+        <p class="rsub">${picks.length} bet${picks.length === 1 ? '' : 's'}${t.risked ? ` · ${sgn(t.roi * 100)}% on what was risked` : ''}</p>` },
+      ...picks.map((p, i) => {
+        const L = R[i], M = MODEL[marketOf(p)], v = L.points, won = L.result === 'win', over = p.side === 'OVER';
+        const scale = Math.max(Math.floor(p.line) + 1, v ?? 0, 1), fill = v != null ? Math.min(v / scale, 1) * 100 : 0, mark = p.line / scale * 100;
+        const lg = { DraftKings: 'draftkings', FanDuel: 'fanduel', BetMGM: 'betmgm', Caesars: 'caesars' }[p.book];
+        return { cls: won ? 'up' : L.result === 'loss' ? 'down' : '', html: `<p class="rk">Bet ${i + 1} of ${picks.length} · ${esc(p.team)} vs ${esc(p.opp || p.opponent)}</p>
+          <h2>${esc(p.player)}</h2><p class="rbet">${cap(p.side)} ${p.line} ${M.unit} <span>${odds(p.price)}${lg ? ` <img src="img/${lg}.png" alt="">` : ''} ${esc(p.book)}</span></p>
+          <div class="rres ${won ? 'pos' : L.result === 'loss' ? 'neg' : ''}">${NL.RES[L.result] || ''}</div>
+          ${v != null ? `<div class="rbar ${won ? 'win' : 'loss'}"><i style="width:${fill.toFixed(1)}%"></i><s style="left:${mark.toFixed(1)}%"></s></div>
+          <p class="rstat"><b>${v}</b> ${M.unit} · needed ${over ? `${Math.floor(p.line) + 1}+` : `${Math.floor(p.line)} or fewer`}</p>` : ''}
+          <div class="rmoney ${cls(L.units || 0)}">${NL.money(L.units || 0)}</div>` };
+      }),
+      { cls: S.t.units >= 0 ? 'up' : 'down', html: `<p class="rk">${esc(S.season)} season</p><h2>Season so far</h2>
+        <div class="rbig${`${S.t.wins}${S.t.losses}`.length > 4 ? ' long' : ''}">${S.t.wins}–${S.t.losses}</div><div class="rmoney ${cls(S.t.units)}">${NL.money(S.t.units, 1)}</div>${S.svg}
+        <p class="rsub">Every bet at the noon price · ${sgn(S.t.roi * 100)}% return</p>` },
+      { cls: '', last: true, html: `<h2>That’s the night</h2><p class="rsub">Send it to the group chat.</p>
+        <button class="slipbtn rshare" type="button">Share last night</button><button class="textbtn rdone" type="button">Done</button>` },
+    ];
+    const el = document.createElement('div');
+    el.className = 'recap'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Last night’s recap');
+    el.innerHTML = `<div class="rbars">${slides.map(() => '<i><b></b></i>').join('')}</div><button class="rx" type="button" aria-label="Close">✕</button>
+      <div class="rslide" aria-live="polite"></div><p class="rhint">Tap for next</p>`;
+    document.body.appendChild(el);
+    let i = 0, timer = null, held = false;
+    const DUR = 5000, reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const close = () => { clearTimeout(timer); el.classList.remove('in'); setTimeout(() => el.remove(), 250); document.removeEventListener('keydown', key); };
+    const go = n => {
+      if (n >= slides.length) return close();
+      i = Math.max(0, n);
+      const sl = slides[i];
+      el.className = 'recap in ' + sl.cls;
+      el.querySelector('.rslide').innerHTML = sl.html;
+      el.querySelectorAll('.rbars i').forEach((b, j) => { b.className = j < i || (sl.last && j === i) ? 'done' : j === i ? 'now' : ''; b.style.setProperty('--dur', DUR + 'ms'); });
+      el.querySelector('.rhint').hidden = !!sl.last;
+      clearTimeout(timer);
+      if (!sl.last && !reduce) timer = setTimeout(() => !held && go(i + 1), DUR);
+      if (sl.last) {
+        el.querySelector('.rshare').onclick = () => { close(); shareBtn.click(); };
+        el.querySelector('.rdone').onclick = close;
+      }
+    };
+    el.addEventListener('click', e => {
+      if (e.target.closest('.rx')) return close();
+      if (e.target.closest('button')) return;
+      go(e.clientX < innerWidth / 3 ? i - 1 : i + 1);
+    });
+    el.addEventListener('pointerdown', () => { held = true; el.classList.add('held'); });
+    el.addEventListener('pointerup', () => { held = false; el.classList.remove('held'); if (!slides[i].last && !reduce) { clearTimeout(timer); timer = setTimeout(() => !held && go(i + 1), 2500); } });
+    const key = e => { if (e.key === 'Escape') close(); if (e.key === 'ArrowRight') go(i + 1); if (e.key === 'ArrowLeft') go(i - 1); };
+    document.addEventListener('keydown', key);
+    requestAnimationFrame(() => go(0));
+  }
 })();

@@ -35,6 +35,7 @@
     </div>
   </header>
 
+  <div class="gamestrip" id="gamestrip" hidden></div>
   <div id="banner"></div>
   <div class="intro">
     <p class="small" id="dateline"></p>
@@ -75,8 +76,7 @@
   <footer>
     <span>Bets post around noon ET on game days. Results update the next morning. <a href="method.html">How it works</a></span>
     <span>Bet responsibly. Past results don't guarantee future ones.</span>
-    <label class="statepick" id="state">Your state, for sportsbook links <select id="state-sel" aria-label="Your state"></select></label>
-    <span class="alerts" id="alerts" hidden></span>
+    <span>Your state, alerts and dollars: Settings (the gear at the top).</span>
   </footer>
 </div>
 
@@ -203,7 +203,7 @@ function betRow(p) {
     <div><div class="pn">${esc(p.player)}</div><div class="small">${esc(p.team)} vs ${esc(p.opp || p.opponent)}${tip ? ' · ' + tip : ''}</div></div>
     <div class="bet"><div class="bl">${cap(p.side)} ${p.line} ${M.unit}${stake}</div>
       <div class="px"><span class="price">${odds(p.price)}</span>${book(p.book, p.link)}</div>${nowTag(p)}<div class="livetag" hidden></div></div>
-    <div class="rs">${pill(done ? L.result : null)}${done ? `<span class="small">${L.points != null ? `${L.points} ${M.unit} · ` : ''}<span class="${cls(L.units)}">${sgn(L.units, 2)}u</span></span>` : ''}</div>
+    <div class="rs">${pill(done ? L.result : null)}${done ? `<span class="small">${L.points != null ? `${L.points} ${M.unit} · ` : ''}<span class="${cls(L.units)}">${NL.money(L.units)}</span></span>` : ''}</div>
   </div>`;
 }
 
@@ -221,7 +221,7 @@ function renderBets() {
   const R = picks.map(result).filter(Boolean), allDone = picks.length && R.length === picks.length && R.every(b => settled(b.result));
   const t = sum(R);
   $('night').innerHTML = !picks.length ? '' : allDone
-    ? `<span>Night</span><b>${t.wins}–${t.losses}</b><b class="${cls(t.units)}">${sgn(t.units, 2)}u</b>`
+    ? `<span>Night</span><b>${t.wins}–${t.losses}</b><b class="${cls(t.units)}">${NL.money(t.units)}</b>`
     : `<span class="small">${R.filter(b => settled(b.result)).length ? 'Some results in. ' : ''}Results update the next morning.</span>`;
 }
 
@@ -256,7 +256,7 @@ function renderSeason() {
   $('season-sub').textContent = `${live}, every bet at the noon price${L.some(b => b.corrected) ? ' (Nov 7 and 8 as re-made after a model fix)' : ''}.`;
   $('season').innerHTML = cells.map(c => `<a class="scell" href="results.html" data-f="${c.m}" style="--mc:var(--m-${c.m})">
     <span class="t"><i class="mdot"></i>${c.name}</span>
-    <span class="u ${c.t.n ? cls(c.t.units) : 'muted'}">${c.t.n ? sgn(c.t.units) + 'u' : '–'}</span>
+    <span class="u ${c.t.n ? cls(c.t.units) : 'muted'}">${c.t.n ? NL.money(c.t.units, 1) : '–'}</span>
     <span class="k">${c.t.n ? `${c.t.wins}–${c.t.losses} · ${sgn(c.t.roi * 100)}% return` : 'no settled bets yet'}</span></a>`).join('');
   $('season').querySelectorAll('.scell').forEach(a => a.onclick = () => NL.store.set('bb-filter', a.dataset.f));
 }
@@ -286,10 +286,12 @@ async function liveTick() {
   try {
     const sb = await (await fetch(`${ESPN}/scoreboard?dates=${DATA.date.replaceAll('-', '')}`, { cache: 'no-store' })).json();
     const events = (sb.events || []).map(e => ({ id: e.id, state: e.status?.type?.state, detail: e.status?.type?.shortDetail || '',
-      clock: { period: e.status?.period, displayClock: e.status?.displayClock },
+      clock: { period: e.status?.period, displayClock: e.status?.displayClock }, tip: e.date,
+      comp: (e.competitions?.[0]?.competitors || []).map(c => ({ abbr: c.team?.abbreviation, score: c.score, home: c.homeAway === 'home' })),
       teams: e.competitions?.[0]?.competitors?.map(c => c.team?.abbreviation) || [] }));
     const eventFor = p => { const t = ESPN_TEAM[p.team] || p.team; return events.find(e => e.teams.includes(t)); };
     const picks = DATA.picks || [], need = [...new Set(picks.map(eventFor).filter(e => e && e.state !== 'pre').map(e => e.id))];
+    renderStrip(events, picks, eventFor);
     const boxes = {};
     await Promise.all(need.map(async id => {
       const e = events.find(x => x.id === id);
@@ -354,11 +356,35 @@ async function liveTick() {
     }
     const at = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
     const exp = tally.u + tally.ev, pending = tally.live + tally.pre;
-    $('night').innerHTML = `<span>Tonight</span><b>${tally.w}–${tally.l}</b>${tally.w + tally.l ? `<b class="${cls(tally.u)}">${sgn(tally.u, 2)}u</b>` : ''}${pending && tally.ev ? `<span class="expu">expected <b class="${cls(exp)}">${sgn(exp, 2)}u</b></span>` : ''}
+    $('night').innerHTML = `<span>Tonight</span><b>${tally.w}–${tally.l}</b>${tally.w + tally.l ? `<b class="${cls(tally.u)}">${NL.money(tally.u)}</b>` : ''}${pending && tally.ev ? `<span class="expu">expected <b class="${cls(exp)}">${NL.money(exp)}</b></span>` : ''}
       <span class="small">${[tally.live && `${tally.live} live`, tally.pre && `${tally.pre} to tip`].filter(Boolean).join(' · ')}${tally.live || tally.pre ? ' · ' : ''}ESPN, ${at}. Official at 9 AM.</span>`;
     if (picks.every(p => { const e = eventFor(p); return e && e.state === 'post'; })) stopLive();
   } catch (e) { /* a missed tick is fine: the next one tries again */ }
 }
+// the game strip: one chip per game with a bet (score and clock), live games first; tap to jump to its bets
+function renderStrip(events, picks, eventFor) {
+  const by = new Map();
+  for (const p of picks) { const e = eventFor(p); if (e) (by.get(e) || by.set(e, []).get(e)).push(p); }
+  const G = [...by.keys()], rank = { in: 0, pre: 1, post: 2 };
+  const strip = $('gamestrip');
+  strip.hidden = !G.some(e => e.state !== 'pre');
+  if (strip.hidden) return;
+  G.sort((a, b) => rank[a.state] - rank[b.state] || String(a.tip).localeCompare(String(b.tip)));
+  strip.innerHTML = G.map(e => {
+    const [aw, hm] = [e.comp.find(c => !c.home), e.comp.find(c => c.home)];
+    const sc = e.state === 'pre' ? '' : `${esc(aw?.abbr)} <b>${esc(aw?.score)}</b> · ${esc(hm?.abbr)} <b>${esc(hm?.score)}</b>`;
+    const clock = e.state === 'pre' ? `${esc(aw?.abbr)} at ${esc(hm?.abbr)} · ${tipET(e.tip)}` : e.state === 'post' ? 'Final' : esc(gameClock(e.detail));
+    return `<button type="button" class="gchip ${e.state}" data-keys="${esc(by.get(e).map(liveKey).join('\n'))}">${e.state === 'in' ? '<i></i>' : ''}${sc}<small>${clock}</small></button>`;
+  }).join('');
+}
+$('gamestrip').addEventListener('click', e => {
+  const b = e.target.closest('.gchip'); if (!b) return;
+  const row = document.querySelector(`.brow[data-key="${CSS.escape(b.dataset.keys.split('\n')[0])}"]`);
+  if (!row) return;
+  const y = row.getBoundingClientRect().top + scrollY - $('gamestrip').offsetHeight - 12;
+  scrollTo({ top: y, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  row.classList.remove('flash'); void row.offsetWidth; row.classList.add('flash');
+});
 function startLive() { if (LIVE_ON || !liveWanted()) return; LIVE_ON = true; liveTick(); LIVE_TIMER = setInterval(liveTick, 120000); }
 function stopLive() { LIVE_ON = false; clearInterval(LIVE_TIMER); LIVE_TIMER = null; }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && LIVE_ON) liveTick(); });
@@ -369,7 +395,7 @@ async function show(date) {
     history.replaceState(null, '', !date || DATA.date === LATEST ? location.pathname : '#' + date);
     renderHead(); renderBets(); renderTonight();
     document.dispatchEvent(new Event('nl:day'));               // appx.js: the share button
-    stopLive(); LIVE_FINAL = {}; LIVE_STATE = {}; SUMS = {}; loadHist(); startLive();
+    stopLive(); LIVE_FINAL = {}; LIVE_STATE = {}; SUMS = {}; loadHist(); $('gamestrip').hidden = true; startLive();
   } catch (e) { $('banner').innerHTML = `<div class="banner">Couldn't load that day (${esc(e.message)}).</div>`; }
 }
 
@@ -382,7 +408,6 @@ async function show(date) {
   filterSeg($('filter'), () => { renderBets(); boardLink(); if (LIVE_ON) liveTick(); });
   try { localStorage.removeItem('bb-placed'); } catch (e) {}     // the old placed checklist's saved marks
   boardLink();
-  statePicker($('state-sel'), () => renderBets());
   renderSeason();
   await show(location.hash.slice(1) || null);
   $('prev').onclick = () => show(DATES[DATES.indexOf(DATA.date) - 1]);
