@@ -5,14 +5,15 @@
   // Static site: the daily pipeline writes data/site (index.html, picks.json, history/) and runs `wrangler deploy`.
   // worker.js runs first on every request (the private-link check), then serves the files.
   // Secrets (wrangler secret put): VIEW_KEY, the private link's key; GITHUB_TOKEN, for the crons below; PUSH_TOKEN, which
-  // the daily run uses to read the alert sign-ups (same value as the GitHub secret).
+  // the daily run uses to read the alert sign-ups (same value as the GitHub secret); VAPID_PRIVATE_KEY, for the game-final
+  // alerts the Worker sends (same value as the GitHub secret).
   "main": "worker.js",
   // Daily runs: results 9:00 AM ET (13:00 UTC in EDT, 14:00 in EST), picks 12:00 PM ET (16:00 / 17:00); worker.js keeps
-  // the right one. Evenings every 15 min (5 PM-12:45 AM ET): a closing-line run only when a bet is about to tip.
+  // the right one. Evenings every 15 min (4 PM-1:45 AM ET): game-final alerts, and a closing-line run (if on) when a bet is about to tip.
   // Afternoons every 10 min (12-3 PM ET): a picks rerun once a late injury report is posted.
   // Phones signed up for the home-screen app's alerts (worker.js /api/push/*; push.py sends them)
   "kv_namespaces": [{ "binding": "PUSH", "id": "7ddb1450bcde461397810d0e741bc925" }],
-  "triggers": { "crons": ["0 13,14,16,17 * * *", "*/15 21-23,0-4 * * *", "*/10 16-20 * * *"] },
+  "triggers": { "crons": ["0 13,14,16,17 * * *", "*/15 21-23,0-6 * * *", "*/10 16-20 * * *"] },
   "assets": {
     "directory": "data/site",
     "binding": "ASSETS",

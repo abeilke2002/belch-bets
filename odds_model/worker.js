@@ -9,7 +9,11 @@
 //
 // Home-screen app: /manifest.webmanifest carries the key in its start_url, so an iPhone home-screen app (which doesn't
 // share Safari's cookies) signs itself in on first launch. Alerts: the app posts its Web Push subscription to
-// /api/push/subscribe (KV binding PUSH); push.py, in the daily run, reads them from /api/push/subs and sends.
+// /api/push/subscribe (KV binding PUSH); push.py, in the daily run, reads them from /api/push/subs and sends the noon and
+// 9 AM alerts. The Worker itself sends one alert as each game with a bet ends (finalsTick, evening cron; webpush.js,
+// secret VAPID_PRIVATE_KEY). Each phone chooses its alerts (prefs: picks, updates, finals, summary).
+import { sendPush } from './webpush.js';
+
 const REPO = 'abeilke2002/belch-bets', WORKFLOW = 'daily.yml';
 const COOKIE = 'bb_key', MAX_AGE = 400 * 24 * 3600;
 
@@ -43,23 +47,15 @@ async function bearerOk(request, token) {           // the daily run's PUSH_TOKE
 }
 
 // The daily run (push.py): every signed-up phone, and dropping the ones the push service says are gone
-async function pushAdmin(request, env, path) {
+async function pushAdmin(request, env, path, url) {
   if (!(await bearerOk(request, env.PUSH_TOKEN))) return json({ error: 'unauthorized' }, 401);
-  if (path === '/api/push/subs' && request.method === 'GET') {
-    const out = [];
-    let cursor;
-    do {
-      const page = await env.PUSH.list({ prefix: 'sub:', cursor });
-      for (const k of page.keys) { const v = await env.PUSH.get(k.name, 'json'); if (v) out.push({ id: k.name.slice(4), ...v }); }
-      cursor = page.list_complete ? null : page.cursor;
-    } while (cursor);
-    return json(out);
-  }
+  if (path === '/api/push/subs' && request.method === 'GET') return json(await allSubs(env));
   if (path === '/api/push/drop' && request.method === 'POST') {
     const { ids = [] } = await request.json().catch(() => ({}));
     for (const id of ids.slice(0, 100)) if (/^[0-9a-f]{32}$/.test(id)) await env.PUSH.delete('sub:' + id);
     return json({ dropped: ids.length });
   }
+  if (path === '/api/push/finals') return json(await finalsTick(env, { dry: url.searchParams.has('dry') }));   // check by hand
   return json({ error: 'not found' }, 404);
 }
 
@@ -71,11 +67,103 @@ async function pushUser(request, env, path) {
   if (typeof endpoint !== 'string' || !endpoint.startsWith('https://') || endpoint.length > 1000) return json({ error: 'bad subscription' }, 400);
   const id = await subId(endpoint);
   if (path === '/api/push/unsubscribe') { await env.PUSH.delete('sub:' + id); return json({ ok: true }); }
-  if (typeof sub.keys?.p256dh !== 'string' || typeof sub.keys?.auth !== 'string' || sub.keys.p256dh.length > 200 || sub.keys.auth.length > 100)
+  const had = await env.PUSH.get('sub:' + id, 'json');
+  if (path === '/api/push/prefs') {
+    if (!had) return json({ error: 'not signed up' }, 404);
+    had.prefs = Object.fromEntries(PREF_KINDS.map(k => [k, body?.prefs?.[k] !== false]));
+    await env.PUSH.put('sub:' + id, JSON.stringify(had));
+    return json({ ok: true, prefs: had.prefs });
+  }
+  if (typeof sub?.keys?.p256dh !== 'string' || typeof sub.keys?.auth !== 'string' || sub.keys.p256dh.length > 200 || sub.keys.auth.length > 100)
     return json({ error: 'bad subscription' }, 400);
+  const prefs = had?.prefs || Object.fromEntries(PREF_KINDS.map(k => [k, true]));      // re-signing up keeps the choices
   await env.PUSH.put('sub:' + id, JSON.stringify({ sub: { endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } },
-    at: new Date().toISOString(), device: (request.headers.get('user-agent') || '').slice(0, 120) }));
-  return json({ ok: true, id });
+    at: had?.at || new Date().toISOString(), device: (request.headers.get('user-agent') || '').slice(0, 120), prefs }));
+  return json({ ok: true, id, prefs });
+}
+const PREF_KINDS = ['picks', 'updates', 'finals', 'summary'];
+
+async function allSubs(env) {
+  const out = [];
+  let cursor;
+  do {
+    const page = await env.PUSH.list({ prefix: 'sub:', cursor });
+    for (const k of page.keys) { const v = await env.PUSH.get(k.name, 'json'); if (v) out.push({ id: k.name.slice(4), ...v }); }
+    cursor = page.list_complete ? null : page.cursor;
+  } while (cursor);
+  return out;
+}
+
+// One alert to every phone that wants this kind; phones the push service says are gone are dropped
+async function sendToAll(env, payload, kind) {
+  if (!env.VAPID_PRIVATE_KEY) return { sent: 0, note: 'VAPID_PRIVATE_KEY not set' };
+  let sent = 0, gone = 0, failed = 0;
+  for (const s of await allSubs(env)) {
+    if (s.prefs?.[kind] === false) continue;
+    try {
+      const st = await sendPush(s.sub, payload, env.VAPID_PRIVATE_KEY);
+      if (st === 404 || st === 410) { await env.PUSH.delete('sub:' + s.id); gone++; } else if (st >= 200 && st < 300) sent++; else failed++;
+    } catch (e) { failed++; }
+  }
+  return { sent, gone, failed };
+}
+
+/* ---------- game-final alerts: as each game with a bet ends, its bets graded from ESPN's box score ----------
+   Same grading as the Today page's live view (display only: the 9 AM results run grades the record). Once per game. */
+const ESPN = 'https://site.web.api.espn.com/apis/site/v2/sports/basketball/nba';
+const ESPN_TEAM = { GSW: 'GS', NOP: 'NO', NYK: 'NY', SAS: 'SA', UTA: 'UTAH', WAS: 'WSH' };
+const OURS = Object.fromEntries(Object.entries(ESPN_TEAM).map(([a, b]) => [b, a]));       // ESPN's code -> the site's
+const UNIT = { points: 'pts', rebounds: 'reb', assists: 'ast' };
+const SETTLED = ['win', 'loss', 'push', 'void'];
+const normName = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[.'’]/g, '')
+  .replace(/\b(jr|sr|ii|iii|iv)\b/g, '').replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim();
+const units = (v, dp = 2) => { const r = Number(v.toFixed(dp)) + 0; return `${r > 0 ? '+' : r < 0 ? '−' : ''}${Math.abs(r).toFixed(dp)}u`; };
+
+async function finalsTick(env, { dry = false } = {}) {
+  const r = await env.ASSETS.fetch(new Request('https://site.local/picks.json'));
+  if (!r.ok) return [];
+  const site = await r.json(), picks = site.picks || [], ledger = site.record?.ledger || [];
+  const market = b => b.market || 'points';
+  const official = p => ledger.find(b => b.date === site.date && b.player === p.player && market(b) === market(p) && b.side === p.side && SETTLED.includes(b.result));
+  if (!picks.length || picks.every(official)) return [];
+  const sb = await (await fetch(`${ESPN}/scoreboard?dates=${site.date.replaceAll('-', '')}`)).json();
+  const events = (sb.events || []).map(e => ({ id: e.id, state: e.status?.type?.state,
+    teams: (e.competitions?.[0]?.competitors || []).map(c => ({ abbr: c.team?.abbreviation, score: c.score, home: c.homeAway === 'home' })) }));
+  const eventFor = p => { const t = ESPN_TEAM[p.team] || p.team; return events.find(e => e.teams.some(x => x.abbr === t)); };
+  const finals = [...new Set(picks.map(eventFor).filter(e => e && e.state === 'post').map(e => e.id))];
+  const graded = new Map();
+  for (const id of finals) {
+    const d = await (await fetch(`${ESPN}/summary?event=${id}`)).json();
+    const players = {};
+    for (const team of d.boxscore?.players || []) for (const blk of team.statistics || []) for (const a of blk.athletes || []) {
+      const st = a.stats && a.stats.length ? Object.fromEntries((blk.keys || []).map((k, i) => [k, a.stats[i]])) : null;
+      players[normName(a.athlete?.displayName)] = { st, dnp: !st || a.didNotPlay };
+    }
+    for (const p of picks.filter(p => eventFor(p)?.id === id)) {
+      const pl = players[normName(p.player)];
+      if (!pl) continue;                                      // no box score line yet: wait for the next tick
+      if (pl.dnp) { graded.set(p, { state: 'void', units: 0 }); continue; }
+      const v = +pl.st[market(p)] || 0, won = p.side === 'OVER' ? v > p.line : v < p.line, stake = p.stake || 1;
+      graded.set(p, { state: won ? 'win' : 'loss', v, units: won ? stake * (p.price > 0 ? p.price / 100 : 100 / -p.price) : -stake });
+    }
+  }
+  const all = [...graded.values()], w = all.filter(g => g.state === 'win').length, l = all.filter(g => g.state === 'loss').length;
+  const toGo = picks.length - graded.size, night = all.reduce((a, g) => a + g.units, 0);
+  const out = [];
+  for (const id of finals) {
+    const mine = picks.filter(p => eventFor(p)?.id === id), key = `final:${site.date}:${id}`;
+    if (mine.some(p => !graded.has(p)) || await env.PUSH.get(key)) continue;
+    const e = events.find(x => x.id === id), away = e.teams.find(t => !t.home) || e.teams[0], home = e.teams.find(t => t.home) || e.teams[1];
+    const lines = mine.map(p => {
+      const g = graded.get(p), bet = `${p.player} ${p.side === 'OVER' ? 'O' : 'U'}${p.line} ${UNIT[market(p)]}`;
+      return g.state === 'void' ? `➖ ${bet}: didn't play (void)` : `${g.state === 'win' ? '✅' : '❌'} ${bet}: ${g.v} (${units(g.units)})`;
+    });
+    lines.push(`Tonight: ${w}-${l}${toGo ? `, ${toGo} to go` : ''} · ${units(night, 1)}`);
+    const payload = { title: `Final: ${OURS[away.abbr] || away.abbr} ${away.score}, ${OURS[home.abbr] || home.abbr} ${home.score}`, body: lines.join('\n'), url: '/', tag: `final-${id}`, badge: toGo };
+    if (!dry) { payload.result = await sendToAll(env, payload, 'finals'); await env.PUSH.put(key, '1', { expirationTtl: 3 * 86400 }); }
+    out.push(payload);
+  }
+  return out;
 }
 
 const CLOSE_LINES = false;           // evening closing-line pulls (see daily_pipeline.run_close)
@@ -85,7 +173,7 @@ export default {
     const url = new URL(request.url), key = env.VIEW_KEY;
     if (!key) return new Response('VIEW_KEY is not set on the Worker.', { status: 500 });
 
-    if (url.pathname === '/api/push/subs' || url.pathname === '/api/push/drop') return pushAdmin(request, env, url.pathname);
+    if (['/api/push/subs', '/api/push/drop', '/api/push/finals'].includes(url.pathname)) return pushAdmin(request, env, url.pathname, url);
     // Public: the app icon and logos (iPhone's Add to Home Screen fetches the icon without the cookie; a 403 there
     // gives a plain letter icon), and the manifest, which carries the key only for a browser that already has it.
     if (url.pathname.startsWith('/img/') && url.pathname.endsWith('.png')) {
@@ -108,7 +196,7 @@ export default {
       return new Response(PRIVATE, { status: 403, headers: { 'content-type': 'text/html; charset=utf-8',
         'cache-control': 'no-store', 'x-robots-tag': 'noindex' } });
 
-    if (url.pathname === '/api/push/subscribe' || url.pathname === '/api/push/unsubscribe') return pushUser(request, env, url.pathname);
+    if (['/api/push/subscribe', '/api/push/unsubscribe', '/api/push/prefs'].includes(url.pathname)) return pushUser(request, env, url.pathname);
 
     const res = await env.ASSETS.fetch(request);
     const out = new Response(res.body, res);
@@ -120,9 +208,11 @@ export default {
 
   // GitHub's own schedule starts runs hours late; a dispatch starts within a minute. Cron times are UTC, so the daily
   // runs fire at both EDT and EST hours and only the one at the right New York hour dispatches: 9:00 results, 12:00 picks.
-  // The evening cron (every 15 min) starts a closing-line run only when a bet without a closing line tips within 20 min.
+  // The evening cron (every 15 min) sends the game-final alerts, and starts a closing-line run (when CLOSE_LINES) if a bet
+  // without a closing line tips within 20 min.
   async scheduled(controller, env, ctx) {
     const at = new Date(controller.scheduledTime);
+    if (controller.cron.startsWith('*/15')) ctx.waitUntil(finalsTick(env).catch(e => console.log('finals:', e.message)));
     const ny = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric',
       minute: 'numeric', hour12: false }).formatToParts(at).map(p => [p.type, Number(p.value)]));
     let mode = controller.cron.startsWith('0 ') && ny.minute === 0 ? { 9: 'results', 12: 'picks' }[ny.hour] : null, args = '';

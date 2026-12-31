@@ -406,6 +406,7 @@ footer a { color: var(--ink-2); }
 .slipchip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px 6px 7px; border-radius: 999px; background: var(--ink);
             color: var(--bg); font: 700 14px var(--display); text-decoration: none; }
 .slipchip img { width: 20px; height: 20px; border-radius: 5px; }
+.slipchip small { font: 600 12px var(--display); opacity: .7; }
 .slipchip b { min-width: 18px; padding: 0 5px; border-radius: 999px; background: var(--bg); color: var(--ink); font-size: 12px; line-height: 18px; text-align: center; }
 .slipbtn { display: inline-flex; align-items: center; gap: 10px; padding: 8px 14px; border-radius: 10px; background: var(--ink); color: var(--bg);
            font: 700 14px var(--display); text-decoration: none; }
@@ -417,3 +418,6 @@ footer a { color: var(--ink-2); }
 .alertcard div { display: flex; align-items: center; gap: 14px; margin-top: 4px; }
 .alertcard .slipbtn { border: 0; cursor: pointer; }
 .alerts .textbtn { margin-left: 4px; }
+.alertprefs { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 8px; }
+.alertprefs label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-2); }
+.alertprefs input { accent-color: var(--accent); width: 16px; height: 16px; }

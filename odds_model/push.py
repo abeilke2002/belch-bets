@@ -40,12 +40,15 @@ def subscribers():
     return r.json()
 
 
-def send_all(title, body, url='/', tag=None):
-    """Send to every signed-up phone; drop the ones the push service says are gone. Returns (sent, failed)."""
+def send_all(title, body, url='/', tag=None, kind=None, badge=None):
+    """Send to every signed-up phone that wants this kind of alert (its prefs: picks, updates, summary); drop the ones the
+    push service says are gone. `badge`: the number for the app icon (0 clears it). Returns (sent, failed, gone)."""
     from pywebpush import WebPushException, webpush
-    payload = json.dumps({'title': title, 'body': body, 'url': url, 'tag': tag})
+    payload = json.dumps({'title': title, 'body': body, 'url': url, 'tag': tag, **({'badge': badge} if badge is not None else {})})
     sent, failed, gone = 0, 0, []
     for s in subscribers():
+        if kind and (s.get('prefs') or {}).get(kind) is False:
+            continue
         try:
             webpush(s['sub'], payload, vapid_private_key=_secret('VAPID_PRIVATE_KEY'), vapid_claims={'sub': SITE},
                     ttl=6 * 3600, headers={'Urgency': 'high'}, timeout=20)
@@ -70,7 +73,7 @@ def _sent():
 DRY = False
 
 
-def send_once(key, title, body, url='/', tag=None):
+def send_once(key, title, body, url='/', tag=None, kind=None, badge=None):
     if DRY:
         return f'push (dry run) {key}\n  {title}\n  ' + body.replace('\n', '\n  ')
     if not (_secret('PUSH_TOKEN') and _secret('VAPID_PRIVATE_KEY')):
@@ -79,7 +82,7 @@ def send_once(key, title, body, url='/', tag=None):
     if key in done:
         return f'push: already sent {key}'
     try:
-        n, bad, gone = send_all(title, body, url, tag)
+        n, bad, gone = send_all(title, body, url, tag, kind, badge)
     except Exception as e:
         return f'push: failed ({type(e).__name__}: {e})'
     done[key] = {'at': datetime.now(timezone.utc).isoformat(timespec='seconds'), 'sent': n}
@@ -113,7 +116,7 @@ def notify_picks(site):
         n = len(bets)
         title = f"{'Bets updated' if again else 'Today’s bets are up'} · {n} bet{'' if n == 1 else 's'}"
         body = '\n'.join(lines[:6] + ([f'+{n - 6} more'] if n > 6 else []))
-    return send_once(key, title, body, '/', tag=f'picks-{day}')
+    return send_once(key, title, body, '/', tag=f'picks-{day}', kind='updates' if again else 'picks', badge=len(bets))
 
 
 def notify_results(site):
@@ -129,7 +132,7 @@ def notify_results(site):
     ms = MC.summary(m)
     title = f"Last night: {MC.money(s['profit'])} ({MC.units(s['units'])}) · {MC.record(s)}"
     body = f"{calendar.month_name[date.fromisoformat(site['date']).month]}: {MC.money(ms['profit'])} ({MC.units(ms['units'])}) · {MC.record(ms)}"
-    return send_once(f"results:{site['date']}", title, body, '/results.html', tag=f"results-{site['date']}")
+    return send_once(f"results:{site['date']}", title, body, '/results.html', tag=f"results-{site['date']}", kind='summary', badge=0)
 
 
 if __name__ == '__main__':

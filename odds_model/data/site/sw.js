@@ -1,6 +1,6 @@
 // The home-screen app's service worker: pages and data from the network when there is one, the last copy when there
 // isn't (so the app still opens on a bad signal), and the noon / 9 AM alerts (push.py sends them).
-const CACHE = 'noonline-v3';
+const CACHE = 'noonline-v4';
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil((async () => {
@@ -25,8 +25,10 @@ self.addEventListener('fetch', e => {
 self.addEventListener('push', e => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch (_) { d = { body: e.data ? e.data.text() : '' }; }
-  e.waitUntil(self.registration.showNotification(d.title || 'The Noon Line', {
-    body: d.body || '', tag: d.tag || undefined, data: { url: d.url || '/' }, icon: '/img/clock-192.png' }));
+  const badge = typeof d.badge !== 'number' || !self.navigator.setAppBadge ? null       // the icon's count of bets still to play
+    : (d.badge > 0 ? self.navigator.setAppBadge(d.badge) : self.navigator.clearAppBadge()).catch(() => {});
+  e.waitUntil(Promise.all([badge, self.registration.showNotification(d.title || 'The Noon Line', {
+    body: d.body || '', tag: d.tag || undefined, data: { url: d.url || '/' }, icon: '/img/clock-192.png' })]));
 });
 
 self.addEventListener('notificationclick', e => {

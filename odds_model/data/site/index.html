@@ -128,28 +128,31 @@ function mgmGroups(left) {
 const mgmApp = url => url.replace('//sports.{state}.betmgm.com', '//www.{state}.betmgm.com').replace('.betmgm.com/en/sports?options=', '.betmgm.com/en/sportsapp/?options=');
 // The add-to-slip row: one chip per book (logo, short name, how many bets), each opening that book's slip with its bets
 const SLIP_BOOKS = { DraftKings: ['draftkings', 'DK'], FanDuel: ['fanduel', 'FD'], BetMGM: ['betmgm', 'MGM'], Caesars: ['caesars', 'CZR'] };
-function chip(b, n, url, title) {
+function chip(b, n, url, title, label) {
   const st = NL.store.get('bb-state') || 'in', needState = url.includes('{state}') && !st, u = needState ? '#state' : url.replaceAll('{state}', st || '');
   const [logo, short] = SLIP_BOOKS[b] || ['', b];
   return `<a class="slipchip" href="${esc(u)}" title="${esc(title)}" aria-label="${esc(title)}"${needState ? ` data-url="${esc(url)}" data-name="${esc(b)}"`
-    : ' target="_blank" rel="noopener noreferrer"'}>${logo ? `<img src="img/${logo}.png" alt="">` : ''}${esc(short)}<b>${n}</b></a>`;
+    : ' target="_blank" rel="noopener noreferrer"'}>${logo ? `<img src="img/${logo}.png" alt="">` : ''}${esc(short)}${label ? `<small>${esc(label)}</small>` : ''}<b>${n}</b></a>`;
+}
+// [count, url, title, label] for each chip of one book: one link for all its bets where the book allows it, else one each
+function bookChips(b, P) {
+  const one = p => [1, b === 'BetMGM' ? mgmApp(p.link) : p.link, `${p.player}: open in ${b}`, p.player.split(' ').slice(-1)[0]];
+  if (b === 'BetMGM') {                                     // BetMGM: one chip per game with 2+ bets, the rest one each
+    const groups = mgmGroups(P), inGroup = new Set(groups.flatMap(([G]) => G));
+    return [...groups.map(([G, u]) => [G.length, u, `Add ${G.length} from ${G[0].team}–${G[0].opp || G[0].opponent} to the BetMGM slip`, G[0].team]),
+            ...P.filter(p => !inGroup.has(p)).map(one)];
+  }
+  let u = null;
+  if (P.length > 1 && MULTI[b]) try { u = MULTI[b](P.map(p => p.link)); } catch (e) {}
+  return u ? [[P.length, u, `Add all ${P.length} to the ${b} slip`, '']] : P.map(one);
 }
 function slipChips(open) {
   const out = [];
   for (const b of Object.keys(SLIP_BOOKS)) {
     const P = open.filter(p => p.book === b && p.link);
     if (!P.length) continue;
-    const one = p => chip(b, 1, b === 'BetMGM' ? mgmApp(p.link) : p.link, `${p.player}: open in ${b}`);
-    if (b === 'BetMGM') {                                   // BetMGM: one chip per game with 2+ bets, the rest one each
-      const groups = mgmGroups(P), inGroup = new Set(groups.flatMap(([G]) => G));
-      for (const [G, u] of groups) out.push(chip(b, G.length, u, `Add ${G.length} from ${G[0].team}–${G[0].opp || G[0].opponent} to the BetMGM slip`));
-      P.filter(p => !inGroup.has(p)).forEach(p => out.push(one(p)));
-      continue;
-    }
-    let u = null;
-    if (P.length > 1 && MULTI[b]) try { u = MULTI[b](P.map(p => p.link)); } catch (e) {}
-    if (u) out.push(chip(b, P.length, u, `Add all ${P.length} to the ${b} slip`));
-    else P.forEach(p => out.push(one(p)));
+    const C = bookChips(b, P);                               // a book with more than one chip names each (player, or team)
+    for (const [n, url, title, label] of C) out.push(chip(b, n, url, title, C.length > 1 ? label : ''));
   }
   return out;
 }
