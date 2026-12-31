@@ -266,6 +266,9 @@ function renderSeason() {
 const ESPN = 'https://site.web.api.espn.com/apis/site/v2/sports/basketball/nba';   // this host answers browsers (site.api refuses some)
 const ESPN_TEAM = { GSW: 'GS', NOP: 'NO', NYK: 'NY', SAS: 'SA', UTA: 'UTAH', WAS: 'WSH' };
 const STAT_KEY = { points: 'points', rebounds: 'rebounds', assists: 'assists' };
+// ESPN's '6:16 - 4th' -> 'Q4 6:16' ('Halftime', 'End of 3rd' as they are)
+const gameClock = d => { const m = String(d || '').match(/^([\d:.]+) - (\d)(?:st|nd|rd|th)$/); if (m) return `Q${m[2]} ${m[1]}`;
+  const o = String(d || '').match(/^([\d:.]+) - (\d*OT)$/); return o ? `${o[2]} ${o[1]}` : d; };
 const liveKey = p => `${marketOf(p)}|${p.player}|${p.side}`;
 const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[.'’]/g, '')
   .replace(/\b(jr|sr|ii|iii|iv)\b/g, '').replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -342,11 +345,12 @@ async function liveTick() {
       const need = Math.floor(p.line) + 1, scale = Math.max(need, v), fill = Math.min(v / scale, 1) * 100, mark = (p.line / scale) * 100;
       const tone = state === 'win' ? 'win' : state === 'loss' ? 'loss' : over ? 'over' : 'under';
       tag.hidden = false;
-      tag.innerHTML = `<div class="sweat ${tone}" role="img" aria-label="${v} of ${p.line} ${unit}"><i style="width:${fill.toFixed(1)}%"></i><s style="left:${mark.toFixed(1)}%"></s></div>
-        <b>${v}</b> / ${p.line} ${unit} · ${esc(min)} min · ${esc(e.state === 'post' ? 'Final' : e.detail)}${state === 'live' ? ` · ${over ? `needs ${need - v} more` : `${need - 1 - v} to spare`}` : ''}`;
+      // one quiet line: a thin bar, the stat against the line, the game clock (minutes and the rest are in the bet sheet)
+      tag.innerHTML = `<span class="sweat ${tone}" role="img" aria-label="${v} of ${p.line} ${unit}"><i style="width:${fill.toFixed(1)}%"></i><s style="left:${mark.toFixed(1)}%"></s></span>
+        <span><b>${v}</b> of ${p.line} · ${esc(e.state === 'post' ? 'Final' : gameClock(e.detail))}</span>`;
       rs.innerHTML = state === 'live'
         ? `<span class="pill live"><i></i>Live</span>${hc ? `<span class="hc"><b>${Math.round(hc.p * 100)}%</b> to hit${prevP != null && Math.abs(hc.p - prevP) >= 0.02 ? (hc.p > prevP ? ' <i class="up">▲</i>' : ' <i class="dn">▼</i>') : ''}</span>` : `<span class="small">${over ? `needs ${need - v} more` : `${need - 1 - v} to spare`}</span>`}`
-        : `<span class="pill ${state}">${state === 'win' ? (e.state === 'post' ? 'Won' : 'Hit') : 'Lost'}</span><span class="small">${e.state === 'post' ? 'final · official at 9 AM' : 'decided'}</span>`;
+        : `<span class="pill ${state}">${state === 'win' ? (e.state === 'post' ? 'Won' : 'Hit') : 'Lost'}</span><span class="small">${e.state === 'post' ? 'final' : 'decided'}</span>`;
     }
     const at = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
     const exp = tally.u + tally.ev, pending = tally.live + tally.pre;
