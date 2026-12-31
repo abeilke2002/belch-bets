@@ -21,6 +21,24 @@
     return Math.min(Math.max(1 - cdf, 0), 1);
   }
 
+  // the honest chance from the raw one: a monotone map fit on held-out games (live_model.py calib_fit; it pulls in the
+  // tails, where the raw model was too sure). Older model files carry a straight-line (Platt) fit instead.
+  function calibrate(mk, p) {
+    const z = Math.log(Math.min(Math.max(p, 1e-6), 1 - 1e-6) / Math.min(Math.max(1 - p, 1e-6), 1));
+    if (mk.calib) {
+      const [X, Y] = mk.calib;
+      if (z <= X[0]) return Y[0];
+      if (z >= X[X.length - 1]) return Y[Y.length - 1];
+      let lo = 0, hi = X.length - 1;
+      while (hi - lo > 1) { const m = (lo + hi) >> 1; if (X[m] <= z) lo = m; else hi = m; }
+      return X[hi] === X[lo] ? Y[hi] : Y[lo] + (Y[hi] - Y[lo]) * (z - X[lo]) / (X[hi] - X[lo]);
+    }
+    if (mk.platt) return 1 / (1 + Math.exp(-(mk.platt[0] * z + mk.platt[1])));
+    return p;
+  }
+  // what the app shows: 1% to 99% while a bet is live (a lock only once it's decided)
+  const shown = p => Math.min(99, Math.max(1, Math.round(p * 100)));
+
   /* ---- where the player stands, from the play-by-play (live_states.py's replay, for one player) ---- */
   const clockS = c => { c = String(c ?? '0'); if (c.includes(':')) { const [m, s] = c.split(':').slice(-2); return (+m * 60 + +s) || 0; } return +c || 0; };
   const pLen = p => p <= 4 ? 720 : 300, pStart = p => 720 * Math.min(p - 1, 4) + 300 * Math.max(p - 5, 0);
@@ -86,10 +104,10 @@
     const mu = Math.exp(raw(mk.trees, mk.features.map(k => f[k])));
     const bins = M.alpha_bins, i = Math.max(0, Math.min(mk.alpha.length - 1, bins.findIndex((b, j) => s.t >= b && s.t < bins[j + 1])));
     let over = nbAtLeast(mu, mk.alpha[i], Math.floor(line - soFar) + 1);
-    if (mk.platt && over > 0 && over < 1) { const z = Math.log(Math.min(Math.max(over, 1e-4), 1 - 1e-4) / Math.min(Math.max(1 - over, 1e-4), 1)); over = 1 / (1 + Math.exp(-(mk.platt[0] * z + mk.platt[1]))); }
+    if (over > 0 && over < 1) over = calibrate(mk, over);
     const mm = M.minutes, minsLeft = mm ? Math.max(raw(mm.trees, mm.features.map(k => f[k])), 0) : null;
     return { p: side === 'OVER' ? over : 1 - over, mu, minsLeft };
   }
 
-  root.LiveModel = { load, chance, standing, _raw: raw, _nb: nbAtLeast };
+  root.LiveModel = { load, chance, standing, shown, _raw: raw, _nb: nbAtLeast, _calibrate: calibrate };
 })(window);

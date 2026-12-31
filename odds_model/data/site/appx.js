@@ -89,9 +89,9 @@
     const q = [12, 24, 36].map(t => `<line class="q" x1="${X(t)}" x2="${X(t)}" y1="6" y2="${h - 16}"/><text x="${X(t)}" y="${h - 3}" text-anchor="middle">Q${t / 12 + 1}</text>`).join('');
     const ml = live.minsLeft != null ? `<div><b>${live.minsLeft < 0.5 ? '<1' : '~' + Math.round(live.minsLeft)}</b><span>more minutes expected</span></div>` : '';
     return `<div class="bs-sec bs-live"><h4>Live hit chance <span>score, time left, minutes, fouls</span></h4>
-      <div class="bs-figs"><div><b>${Math.round(live.hc * 100)}%</b><span>to hit now</span></div>${ml}
+      <div class="bs-figs"><div><b>${LiveModel.shown(live.hc)}%</b><span>to hit now</span></div>${ml}
         ${p.p != null ? `<div><b>${Math.round(p.p * 100)}%</b><span>at tip</span></div>` : ''}</div>
-      ${H.length > 1 ? `<svg class="hcline" viewBox="0 0 ${W} ${h}" role="img" aria-label="Hit chance through the game, now ${Math.round(live.hc * 100)}%">
+      ${H.length > 1 ? `<svg class="hcline" viewBox="0 0 ${W} ${h}" role="img" aria-label="Hit chance through the game, now ${LiveModel.shown(live.hc)}%">
         ${q}<line class="mid" x1="${pad}" x2="${W - pad}" y1="${Y(0.5)}" y2="${Y(0.5)}"/><text class="ml" x="${W - pad}" y="${Y(0.5) - 3}" text-anchor="end">50%</text>
         <polyline points="${pts}"/><circle cx="${X(last.t)}" cy="${Y(last.p)}" r="4"/></svg>` : ''}</div>`;
   }

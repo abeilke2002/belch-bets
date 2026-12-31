@@ -352,7 +352,7 @@ async function liveTick() {
       tag.innerHTML = `<span class="sweat ${tone}" role="img" aria-label="${v} of ${p.line} ${unit}"><i style="width:${fill.toFixed(1)}%"></i><s style="left:${mark.toFixed(1)}%"></s></span>
         <span><b>${v}</b> of ${p.line} · ${esc(e.state === 'post' ? 'Final' : gameClock(e.detail))}</span>`;
       rs.innerHTML = state === 'live'
-        ? `<span class="pill live"><i></i>Live</span>${hc ? `<span class="hc"><b>${Math.round(hc.p * 100)}%</b> to hit${prevP != null && Math.abs(hc.p - prevP) >= 0.02 ? (hc.p > prevP ? ' <i class="up">▲</i>' : ' <i class="dn">▼</i>') : ''}</span>` : `<span class="small">${over ? `needs ${need - v} more` : `${need - 1 - v} to spare`}</span>`}`
+        ? `<span class="pill live"><i></i>Live</span>${hc ? `<span class="hc"><b>${LiveModel.shown(hc.p)}%</b> to hit${prevP != null && Math.abs(hc.p - prevP) >= 0.02 ? (hc.p > prevP ? ' <i class="up">▲</i>' : ' <i class="dn">▼</i>') : ''}</span>` : `<span class="small">${over ? `needs ${need - v} more` : `${need - 1 - v} to spare`}</span>`}`
         : `<span class="pill ${state}">${state === 'win' ? (e.state === 'post' ? 'Won' : 'Hit') : 'Lost'}</span><span class="small">${e.state === 'post' ? 'final' : 'decided'}</span>`;
     }
     const at = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });

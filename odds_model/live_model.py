@@ -154,22 +154,53 @@ def pace_mu(df, k):
     return (rate * min_left).clip(lower=0.01).values
 
 
+OFFSETS = (-1, 0, 1)                                 # calibration lines: below, at and above our projection
+
+
+def logit(p, eps=1e-6):
+    return np.log(np.clip(p, eps, 1 - eps) / np.clip(1 - p, eps, 1))
+
+
+def calib_fit(p_raw, hit, knots=80):
+    """A monotone map from the model's raw P(over) to the honest one (isotonic regression on the log-odds), as at most
+    `knots` points to interpolate between. Unlike a straight-line (Platt) fit it can bend in the tails, where the raw
+    model was too sure (Jan 2027 check: at a stated 99.5%+ misses ran 3x what it claimed)."""
+    from sklearn.isotonic import IsotonicRegression
+    z = logit(p_raw)
+    iso = IsotonicRegression(out_of_bounds='clip', y_min=0.001, y_max=0.999).fit(z, hit)
+    xs, ys = iso.X_thresholds_, iso.y_thresholds_
+    if len(xs) > knots:                                  # thin, keeping the ends (the tails are what matter)
+        keep = np.unique(np.r_[0, np.linspace(0, len(xs) - 1, knots).round().astype(int), len(xs) - 1])
+        xs, ys = xs[keep], ys[keep]
+    return [round(float(x), 4) for x in xs], [round(float(y), 5) for y in ys]
+
+
+def calib_apply(p_raw, knots):
+    return np.interp(logit(p_raw), knots[0], knots[1])
+
+
+def calib_rows(d, mu, alpha_bins_alpha, market):
+    """Raw P(over) and the outcome for every undecided live snapshot, at each calibration line."""
+    k = MARKETS[market]
+    P, H = [], []
+    for off in OFFSETS:
+        line = np.floor(d['prior_' + k].values) + 0.5 + off
+        need = np.floor(line - d[k].values).astype(int) + 1
+        ok = (need > 0) & (d['t'].values > 0)
+        P.append(nb_p_over(mu, alpha_bins_alpha, need)[ok]); H.append((d['fin_' + k].values > line)[ok])
+    return np.concatenate(P), np.concatenate(H)
+
+
 def fit_market(tr, va, market):
-    """One market's model, NB spread and Platt scaling (trees stop early on the validation rows)."""
+    """One market's model, NB spread and calibration (trees stop early on the validation rows)."""
     k = MARKETS[market]
     X, Xv = features(tr, market), features(va, market)
     y, yv = (tr['fin_' + k] - tr[k]).clip(lower=0), (va['fin_' + k] - va[k]).clip(lower=0)
     m, it = train(X, y, Xv, yv)
     muv = m.predict(Xv)
     A = alphas(va['t'].values, yv.values, muv)
-    lv = np.floor(va['prior_' + k].values) + 0.5
-    nv = np.floor(lv - va[k].values).astype(int) + 1
-    okv = (nv > 0) & (va['t'].values > 0)
-    pv = nb_p_over(muv, alpha_of(va['t'].values, A), nv)[okv]
-    zv = np.log(np.clip(pv, 1e-4, 1 - 1e-4) / np.clip(1 - pv, 1e-4, 1))
-    from sklearn.linear_model import LogisticRegression
-    lr = LogisticRegression(C=1e6).fit(zv.reshape(-1, 1), (va['fin_' + k].values > lv)[okv])
-    return dict(model=m, iters=it, alpha=A, platt=(float(lr.coef_[0][0]), float(lr.intercept_[0])), features=list(X.columns),
+    pv, hv = calib_rows(va, muv, alpha_of(va['t'].values, A), market)
+    return dict(model=m, iters=it, alpha=A, calib=calib_fit(pv, hv), features=list(X.columns),
                 imp=dict(zip(X.columns, m.feature_importance('gain').round())))
 
 
@@ -178,9 +209,58 @@ def p_over(fit, d, market, line):
     k = MARKETS[market]
     need = np.floor(line - d[k].values).astype(int) + 1
     p = nb_p_over(fit['model'].predict(features(d, market)), alpha_of(d['t'].values, fit['alpha']), need)
-    a, b = fit['platt']
-    z = np.log(np.clip(p, 1e-4, 1 - 1e-4) / np.clip(1 - p, 1e-4, 1))
-    return np.where(need <= 0, 1.0, 1 / (1 + np.exp(-(a * z + b)))), need > 0
+    return np.where(need <= 0, 1.0, calib_apply(p, fit['calib'])), need > 0
+
+
+def trees_eval(trees, X):
+    """The exported JSON trees on a numpy matrix (what the app computes), for checking a shipped model."""
+    s = np.zeros(len(X))
+    for F, V, L, R in trees:
+        F, V, L, R = map(np.array, (F, V, L, R))
+        idx = np.zeros(len(X), int)
+        while True:
+            f = F[idx]
+            ii = np.where(f >= 0)[0]
+            if not len(ii):
+                break
+            idx[ii] = np.where(X[ii, f[ii]] <= V[idx[ii]], L[idx[ii]], R[idx[ii]])
+        s += V[idx]
+    return s
+
+
+def tail_table(q, win):
+    bins = [0.5, 0.8, 0.9, 0.95, 0.98, 0.99, 0.995, 1.0001]
+    d = pd.DataFrame({'q': q, 'win': win})
+    d['bin'] = pd.cut(d['q'], bins, right=False)
+    t = d.groupby('bin', observed=True).agg(n=('win', 'size'), said=('q', 'mean'), hit=('win', 'mean'))
+    t['miss_x'] = (1 - t['hit']) / (1 - t['said'])
+    return t
+
+
+def recalibrate(df):
+    """Refit the calibration of the shipped trees (site/live_model.json) on the validation rows, show the before / after
+    on the test rows, and write it into the JSON. The trees and spreads stay exactly as tested."""
+    M = json.loads(EXPORT.read_text())
+    ours = use_priors(df, 'our')
+    va, te = ours[SPLIT['valid'](ours)], ours[SPLIT['test'](ours)]
+    for market, mk in M['markets'].items():
+        A = mk['alpha']
+        mu = lambda d: np.exp(trees_eval(mk['trees'], features(d, market)[mk['features']].values.astype(float)))
+        av = lambda d: np.array(A)[np.clip(np.searchsorted(ALPHA_BINS, d['t'].values, side='right') - 1, 0, len(A) - 1)]
+        pv, hv = calib_rows(va, mu(va), av(va), market)
+        knots = calib_fit(pv, hv)
+        pt, ht = calib_rows(te, mu(te), av(te), market)
+        before = 1 / (1 + np.exp(-(mk['platt'][0] * logit(pt, 1e-4) + mk['platt'][1]))) if 'platt' in mk else pt
+        after = calib_apply(pt, knots)
+        for name, p in (('before (Platt)', before), ('after (refit)', after)):
+            q = np.maximum(p, 1 - p); win = np.where(p >= 0.5, ht, ~ht)
+            print(f'\n=== {market}: {name} · test rows · Brier {np.mean((p - ht) ** 2):.4f} ===')
+            print(tail_table(q, win).round(4).to_string())
+        mk['calib'] = knots
+        mk.pop('platt', None)
+    M['calibration'] = 'isotonic on 2025-26 to Dec, lines at projection -1/0/+1'
+    EXPORT.write_text(json.dumps(M, separators=(',', ':')))
+    print(f'\nwrote calibration into {EXPORT}')
 
 
 def evaluate(df):
@@ -259,7 +339,7 @@ def export(df, report):
     for market in MARKETS:
         r = report[market]
         model['markets'][market] = {'features': r['features'], 'alpha': [round(a, 4) for a in r['alpha']],
-                                    'platt': [round(x, 5) for x in r['platt']], 'trees': tree_json(r['model'])}
+                                    'calib': r['calib'], 'trees': tree_json(r['model'])}
         X = features(te, market)
         check.append({'market': market, 'X': X.values.tolist(), 'mu': r['model'].predict(X).tolist()})
     model['minutes'] = {'features': MIN_FEATS, 'trees': tree_json(report['_minutes'], 3)}
@@ -271,8 +351,12 @@ def export(df, report):
 if __name__ == '__main__':
     ap = argparse.ArgumentParser()
     ap.add_argument('--eval', action='store_true')
+    ap.add_argument('--recalibrate', action='store_true', help='refit only the calibration of the shipped model')
     a = ap.parse_args()
     df = load()
+    if a.recalibrate:
+        recalibrate(df)
+        raise SystemExit
     print(f'{len(df):,} snapshots, seasons {sorted(df.season.unique())}')
     report = evaluate(df)
     if not a.eval:
