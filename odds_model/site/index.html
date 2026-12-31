@@ -81,6 +81,7 @@
 </div>
 
 <script src="app.js"></script>
+<script src="livemodel.js"></script>
 <script>
 const { $, esc, sgn, odds, cls, cap, longDate, short, weekday, todayET, tipET, seasonOf, getJSON, MODELS, MODEL, marketOf,
         settled, getFilter, filterSeg, book, statePicker, sum, pill, mchip } = NL;
@@ -268,8 +269,12 @@ const STAT_KEY = { points: 'points', rebounds: 'rebounds', assists: 'assists' };
 const liveKey = p => `${marketOf(p)}|${p.player}|${p.side}`;
 const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[.'’]/g, '')
   .replace(/\b(jr|sr|ii|iii|iv)\b/g, '').replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim();
-let LIVE_TIMER = null, LIVE_FINAL = {}, LIVE_ON = false, LIVE_STATE = {};   // LIVE_STATE: each bet's live state, for the share card
+let LIVE_TIMER = null, LIVE_FINAL = {}, LIVE_ON = false, LIVE_STATE = {}, SUMS = {};   // LIVE_STATE: each bet's live state, for the share card
 
+let HC_HIST = {};                                                     // each live bet's hit chance through the game (the bet sheet's line)
+const histKey = () => 'bb-hc-' + (DATA?.date || '');
+const loadHist = () => { try { HC_HIST = JSON.parse(sessionStorage.getItem(histKey()) || '{}'); } catch (e) { HC_HIST = {}; } };
+const saveHist = () => { try { sessionStorage.setItem(histKey(), JSON.stringify(HC_HIST)); } catch (e) {} };
 const liveWanted = () => DATA && DATA.date === LATEST && (DATA.picks || []).some(p => !settled(result(p)?.result));
 
 async function liveTick() {
@@ -278,6 +283,7 @@ async function liveTick() {
   try {
     const sb = await (await fetch(`${ESPN}/scoreboard?dates=${DATA.date.replaceAll('-', '')}`, { cache: 'no-store' })).json();
     const events = (sb.events || []).map(e => ({ id: e.id, state: e.status?.type?.state, detail: e.status?.type?.shortDetail || '',
+      clock: { period: e.status?.period, displayClock: e.status?.displayClock },
       teams: e.competitions?.[0]?.competitors?.map(c => c.team?.abbreviation) || [] }));
     const eventFor = p => { const t = ESPN_TEAM[p.team] || p.team; return events.find(e => e.teams.includes(t)); };
     const picks = DATA.picks || [], need = [...new Set(picks.map(eventFor).filter(e => e && e.state !== 'pre').map(e => e.id))];
@@ -286,15 +292,16 @@ async function liveTick() {
       const e = events.find(x => x.id === id);
       if (LIVE_FINAL[id]) { boxes[id] = LIVE_FINAL[id]; return; }
       const d = await (await fetch(`${ESPN}/summary?event=${id}`, { cache: 'no-store' })).json();
+      SUMS[id] = d;                                                     // the live model replays its plays
       const players = {};
       for (const team of d.boxscore?.players || []) for (const blk of team.statistics || []) for (const a of blk.athletes || []) {
         const st = a.stats && a.stats.length ? Object.fromEntries((blk.keys || []).map((k, i) => [k, a.stats[i]])) : null;
-        players[norm(a.athlete?.displayName)] = { st, dnp: !st || a.didNotPlay, reason: a.reason || '' };
+        players[norm(a.athlete?.displayName)] = { id: a.athlete?.id, st, dnp: !st || a.didNotPlay, reason: a.reason || '' };
       }
       boxes[id] = players;
       if (e.state === 'post') LIVE_FINAL[id] = players;                // a final box score won't change
     }));
-    const tally = { w: 0, l: 0, u: 0, live: 0, pre: 0 };
+    const tally = { w: 0, l: 0, u: 0, live: 0, pre: 0, ev: 0 };
     const win = p => (p.stake ?? 1) * (p.price > 0 ? p.price / 100 : 100 / -p.price);
     for (const p of picks) {
       const row = document.querySelector(`.brow[data-key="${CSS.escape(liveKey(p))}"]`), R = result(p);
@@ -304,7 +311,7 @@ async function liveTick() {
       }
       if (!row) continue;
       const e = eventFor(p), tag = row.querySelector('.livetag'), rs = row.querySelector('.rs'), unit = MODEL[marketOf(p)].unit;
-      if (!e || e.state === 'pre') { tag.hidden = true; tally.pre++; continue; }
+      if (!e || e.state === 'pre') { tag.hidden = true; tally.pre++; if (p.p != null) tally.ev += p.p * win(p) - (1 - p.p) * (p.stake ?? 1); continue; }
       const pl = boxes[e.id]?.[norm(p.player)];
       if (!pl) { tag.hidden = false; tag.textContent = `${e.detail} · no box score line yet`; tally.live++; continue; }
       if (pl.dnp) {
@@ -316,20 +323,34 @@ async function liveTick() {
       const v = +pl.st[STAT_KEY[marketOf(p)]] || 0, min = pl.st.minutes || '0', over = p.side === 'OVER';
       const decided = v > p.line;                                       // an over that's cleared has won; an under that's gone over has lost
       const state = e.state === 'post' ? (over ? (v > p.line ? 'win' : 'loss') : (v < p.line ? 'win' : 'loss')) : decided ? (over ? 'win' : 'loss') : 'live';
-      LIVE_STATE[liveKey(p)] = { state, v, min, detail: e.state === 'post' ? 'Final' : e.detail };
+      // live: the hit-chance model (score, time left, minutes, fouls, on the floor)
+      let hc = null;
+      if (state === 'live' && window.LiveModel && SUMS[e.id] && pl.id) try {
+        const X = DATA.explain?.[`${marketOf(p)}:${p.PLAYER_ID}`];
+        const prior = { stat: +p.proj || +p.season || p.line, min: +X?.minutes?.pred || 30 };
+        const s = LiveModel.standing(SUMS[e.id], pl.id, e.clock);
+        hc = s && await LiveModel.chance(marketOf(p), p.side, p.line, s, v, prior);
+        if (hc) hc.t = s.t;
+      } catch (err) { hc = null; }
+      const key = liveKey(p), hist = HC_HIST[key] ||= [];
+      if (hc && (!hist.length || hc.t - hist[hist.length - 1].t >= 0.5)) { hist.push({ t: +hc.t.toFixed(1), p: +hc.p.toFixed(3) }); saveHist(); }
+      const prevP = hist.length > 1 ? hist[hist.length - 2].p : null;
+      LIVE_STATE[key] = { state, v, min, detail: e.state === 'post' ? 'Final' : e.detail, hc: hc?.p, minsLeft: hc?.minsLeft, hist };
       if (state === 'win') { tally.w++; tally.u += win(p); } else if (state === 'loss') { tally.l++; tally.u -= p.stake ?? 1; } else tally.live++;
+      if (state === 'live' && hc) tally.ev += hc.p * win(p) - (1 - hc.p) * (p.stake ?? 1);
       // the sweat bar: the stat against the number it has to reach (over) or stay under (under)
       const need = Math.floor(p.line) + 1, scale = Math.max(need, v), fill = Math.min(v / scale, 1) * 100, mark = (p.line / scale) * 100;
       const tone = state === 'win' ? 'win' : state === 'loss' ? 'loss' : over ? 'over' : 'under';
       tag.hidden = false;
       tag.innerHTML = `<div class="sweat ${tone}" role="img" aria-label="${v} of ${p.line} ${unit}"><i style="width:${fill.toFixed(1)}%"></i><s style="left:${mark.toFixed(1)}%"></s></div>
-        <b>${v}</b> / ${p.line} ${unit} · ${esc(min)} min · ${esc(e.state === 'post' ? 'Final' : e.detail)}`;
+        <b>${v}</b> / ${p.line} ${unit} · ${esc(min)} min · ${esc(e.state === 'post' ? 'Final' : e.detail)}${state === 'live' ? ` · ${over ? `needs ${need - v} more` : `${need - 1 - v} to spare`}` : ''}`;
       rs.innerHTML = state === 'live'
-        ? `<span class="pill live"><i></i>Live</span><span class="small">${over ? `needs ${need - v} more` : `${need - 1 - v} to spare`}</span>`
+        ? `<span class="pill live"><i></i>Live</span>${hc ? `<span class="hc"><b>${Math.round(hc.p * 100)}%</b> to hit${prevP != null && Math.abs(hc.p - prevP) >= 0.02 ? (hc.p > prevP ? ' <i class="up">▲</i>' : ' <i class="dn">▼</i>') : ''}</span>` : `<span class="small">${over ? `needs ${need - v} more` : `${need - 1 - v} to spare`}</span>`}`
         : `<span class="pill ${state}">${state === 'win' ? (e.state === 'post' ? 'Won' : 'Hit') : 'Lost'}</span><span class="small">${e.state === 'post' ? 'final · official at 9 AM' : 'decided'}</span>`;
     }
     const at = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-    $('night').innerHTML = `<span>Tonight</span><b>${tally.w}–${tally.l}</b>${tally.w + tally.l ? `<b class="${cls(tally.u)}">${sgn(tally.u, 2)}u</b>` : ''}
+    const exp = tally.u + tally.ev, pending = tally.live + tally.pre;
+    $('night').innerHTML = `<span>Tonight</span><b>${tally.w}–${tally.l}</b>${tally.w + tally.l ? `<b class="${cls(tally.u)}">${sgn(tally.u, 2)}u</b>` : ''}${pending && tally.ev ? `<span class="expu">expected <b class="${cls(exp)}">${sgn(exp, 2)}u</b></span>` : ''}
       <span class="small">${[tally.live && `${tally.live} live`, tally.pre && `${tally.pre} to tip`].filter(Boolean).join(' · ')}${tally.live || tally.pre ? ' · ' : ''}ESPN, ${at}. Official at 9 AM.</span>`;
     if (picks.every(p => { const e = eventFor(p); return e && e.state === 'post'; })) stopLive();
   } catch (e) { /* a missed tick is fine: the next one tries again */ }
@@ -344,7 +365,7 @@ async function show(date) {
     history.replaceState(null, '', !date || DATA.date === LATEST ? location.pathname : '#' + date);
     renderHead(); renderBets(); renderTonight();
     document.dispatchEvent(new Event('nl:day'));               // appx.js: the share button
-    stopLive(); LIVE_FINAL = {}; LIVE_STATE = {}; startLive();
+    stopLive(); LIVE_FINAL = {}; LIVE_STATE = {}; SUMS = {}; loadHist(); startLive();
   } catch (e) { $('banner').innerHTML = `<div class="banner">Couldn't load that day (${esc(e.message)}).</div>`; }
 }
 

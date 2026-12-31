@@ -553,3 +553,18 @@ html[data-swipe="prev"]::view-transition-new(root) { animation: .22s cubic-bezie
 @keyframes vt-in-l { from { transform: translateX(-28%); opacity: 0; } }
 .slipfab { view-transition-name: slipfab; }
 @media (prefers-reduced-motion: reduce) { @view-transition { navigation: none; } }
+
+/* live hit chance (livemodel.js) */
+.brow .rs .hc { font-size: 13px; color: var(--ink-2); white-space: nowrap; }
+.brow .rs .hc b { font: 700 15px var(--display); color: var(--ink); }
+.brow .rs .hc i { font-style: normal; font-size: 10px; }
+.brow .rs .hc i.up { color: var(--win); } .brow .rs .hc i.dn { color: var(--loss); }
+.nightsum .expu { font-size: 14px; color: var(--muted); }
+.nightsum .expu b { font-size: 15px; }
+.bs-live .bs-figs { margin-top: 0; }
+.hcline { width: 100%; height: auto; display: block; margin-top: 6px; }
+.hcline polyline { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.hcline circle { fill: var(--accent); stroke: #14171c; stroke-width: 2; }
+.hcline .mid { stroke: var(--line-2); stroke-dasharray: 3 3; }
+.hcline .q { stroke: var(--line); }
+.hcline text { fill: var(--muted); font: 500 10.5px var(--body); }
