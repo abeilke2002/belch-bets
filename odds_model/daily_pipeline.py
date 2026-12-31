@@ -445,6 +445,7 @@ def run_picks(day, paths, replay, now, extra=None, late=False, refresh=False):
                'price': int(p['price']), 'book': BOOK_NAMES.get(p['book'], p['book']), 'p_side': round(float(p['p_side']), 4),
                'edge': round(float(p['edge']), 4), 'stake': float(p['stake']), 'market': p.get('market', 'points')}
         site['picks'].append({**bet, **row_payload(p), 'books': book_prices(p, replay, bet['market']),
+                              'recent': recent_games(games, bet['PLAYER_ID'], bet['market'], day),
                               'link': link(p.get('early_best_over_link' if p['side'] == 'OVER' else 'early_best_under_link'))})
         if replay and pd.notna(p.get('close_line')):        # replays know the close already
             over = p['side'] == 'OVER'
@@ -888,6 +889,27 @@ def run_close(paths, window_min):
     return 'close line ' + '; '.join(done)
 
 
+def recent_games(games, pid, market, day, n=10):
+    """The player's last n games this season before `day` with the bet's stat, oldest first: [{'d': 'Dec 28', 'v': 7,
+    'min': 24}] (the app's bet detail sparkline). [] if it can't be built; never fails the run."""
+    try:
+        g = games[(games['PLAYER_ID'] == pid) & (games['GAME_DATE'] < pd.Timestamp(day)) & (games['season'] == season_of(day))
+                  & (games['played'] == 1)].sort_values('GAME_DATE').tail(n)
+        out = []
+        for _, r in g.iterrows():
+            if market in STAT_MARKETS:
+                v = stat_box().get((str(r['GAME_ID']), int(pid)), {}).get(STAT_MARKETS[market])
+            else:
+                v = r['points']
+            if v is None or pd.isna(v):
+                continue
+            out.append({'d': f"{r['GAME_DATE']:%b} {r['GAME_DATE'].day}", 'v': int(v), 'min': int(round(float(r['MINUTES'] or 0)))})
+        return out
+    except Exception as e:
+        print(f'recent games: skipped for {pid} ({type(e).__name__}: {e})')
+        return []
+
+
 @functools.cache
 def stat_box():
     """{(GAME_ID, PLAYER_ID): {'reb': .., 'ast': ..}} from the box score files."""
@@ -1057,7 +1079,7 @@ def copy_pages(paths):
     """The site's pages, past seasons (build_history*.py), shared styles and sportsbook logos into the published folder.
     rebounds.html and assists.html are both made from site/market.html."""
     src = ROOT / 'site'
-    for page in [*src.glob('*.html'), *src.glob('seasons*.json'), src / 'model.js', src / 'app.js', src / 'statelink.js', src / 'pwa.js', src / 'sw.js', src / 'explain.js', src / 'explain.css', src / 'common.css']:
+    for page in [*src.glob('*.html'), *src.glob('seasons*.json'), src / 'model.js', src / 'app.js', src / 'statelink.js', src / 'pwa.js', src / 'sw.js', src / 'appx.js', src / 'explain.js', src / 'explain.css', src / 'common.css']:
         if page.name != 'market.html' and page.exists():
             shutil.copy(page, paths.site / page.name)
     tmpl = (src / 'market.html').read_text()

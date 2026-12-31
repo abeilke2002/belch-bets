@@ -38,7 +38,7 @@
   <div id="banner"></div>
   <div class="intro">
     <p class="small" id="dateline"></p>
-    <h1 id="title">Today's bets</h1>
+    <div class="titlerow"><h1 id="title">Today's bets</h1><button class="sharebtn" id="sharebtn" type="button" aria-label="Share these bets as a picture" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M8 8l4-4 4 4M6 12v7a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-7"/></svg>Share</button></div>
     <p class="sub" id="sub"></p>
   </div>
 
@@ -55,7 +55,11 @@
       <h3 id="sliptitle">Add to slip <button class="textbtn" type="button" data-close>Done</button></h3>
       <div id="sliprows"></div><p class="note" id="slipnote"></p></div>
   </div>
-  <div class="blist" id="bets"></div>
+  <div class="blist" id="bets"><div class="brow skel"><i></i><i></i><i></i></div><div class="brow skel"><i></i><i></i><i></i></div><div class="brow skel"><i></i><i></i><i></i></div></div>
+  <div class="slipsheet betsheet" id="betsheet" role="dialog" aria-modal="true" aria-labelledby="bs-title" hidden>
+    <div class="scrim" data-close></div>
+    <div class="panel" tabindex="-1"><div class="grab" aria-hidden="true"></div><div id="bs-body"></div></div>
+  </div>
 
   <section class="page-sec" id="tonight-sec" hidden>
     <div class="shead"><h2 id="tonight-h">Tonight's games</h2><p id="tonight-sub"></p></div>
@@ -264,7 +268,7 @@ const STAT_KEY = { points: 'points', rebounds: 'rebounds', assists: 'assists' };
 const liveKey = p => `${marketOf(p)}|${p.player}|${p.side}`;
 const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[.'’]/g, '')
   .replace(/\b(jr|sr|ii|iii|iv)\b/g, '').replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim();
-let LIVE_TIMER = null, LIVE_FINAL = {}, LIVE_ON = false;
+let LIVE_TIMER = null, LIVE_FINAL = {}, LIVE_ON = false, LIVE_STATE = {};   // LIVE_STATE: each bet's live state, for the share card
 
 const liveWanted = () => DATA && DATA.date === LATEST && (DATA.picks || []).some(p => !settled(result(p)?.result));
 
@@ -290,28 +294,43 @@ async function liveTick() {
       boxes[id] = players;
       if (e.state === 'post') LIVE_FINAL[id] = players;                // a final box score won't change
     }));
+    const tally = { w: 0, l: 0, u: 0, live: 0, pre: 0 };
+    const win = p => (p.stake ?? 1) * (p.price > 0 ? p.price / 100 : 100 / -p.price);
     for (const p of picks) {
-      const row = document.querySelector(`.brow[data-key="${CSS.escape(liveKey(p))}"]`);
-      if (!row || settled(result(p)?.result)) continue;
+      const row = document.querySelector(`.brow[data-key="${CSS.escape(liveKey(p))}"]`), R = result(p);
+      if (settled(R?.result)) {                                         // already graded: counts toward the night as-is
+        if (R.result === 'win') tally.w++; else if (R.result === 'loss') tally.l++;
+        tally.u += R.units || 0; LIVE_STATE[liveKey(p)] = { state: R.result, v: R.points }; continue;
+      }
+      if (!row) continue;
       const e = eventFor(p), tag = row.querySelector('.livetag'), rs = row.querySelector('.rs'), unit = MODEL[marketOf(p)].unit;
-      if (!e || e.state === 'pre') { tag.hidden = true; continue; }
+      if (!e || e.state === 'pre') { tag.hidden = true; tally.pre++; continue; }
       const pl = boxes[e.id]?.[norm(p.player)];
-      if (!pl) { tag.hidden = false; tag.textContent = `${e.detail} · no box score line yet`; continue; }
+      if (!pl) { tag.hidden = false; tag.textContent = `${e.detail} · no box score line yet`; tally.live++; continue; }
       if (pl.dnp) {
         tag.hidden = false; tag.textContent = e.state === 'post' ? `Didn't play${pl.reason ? ` (${pl.reason.toLowerCase()})` : ''}` : `${e.detail} · hasn't played`;
-        if (e.state === 'post') rs.innerHTML = '<span class="pill other">DNP · void</span>';
+        if (e.state === 'post') { rs.innerHTML = '<span class="pill other">DNP · void</span>'; LIVE_STATE[liveKey(p)] = { state: 'void' }; }
+        else tally.live++;
         continue;
       }
       const v = +pl.st[STAT_KEY[marketOf(p)]] || 0, min = pl.st.minutes || '0', over = p.side === 'OVER';
       const decided = v > p.line;                                       // an over that's cleared has won; an under that's gone over has lost
       const state = e.state === 'post' ? (over ? (v > p.line ? 'win' : 'loss') : (v < p.line ? 'win' : 'loss')) : decided ? (over ? 'win' : 'loss') : 'live';
+      LIVE_STATE[liveKey(p)] = { state, v, min, detail: e.state === 'post' ? 'Final' : e.detail };
+      if (state === 'win') { tally.w++; tally.u += win(p); } else if (state === 'loss') { tally.l++; tally.u -= p.stake ?? 1; } else tally.live++;
+      // the sweat bar: the stat against the number it has to reach (over) or stay under (under)
+      const need = Math.floor(p.line) + 1, scale = Math.max(need, v), fill = Math.min(v / scale, 1) * 100, mark = (p.line / scale) * 100;
+      const tone = state === 'win' ? 'win' : state === 'loss' ? 'loss' : over ? 'over' : 'under';
       tag.hidden = false;
-      tag.innerHTML = `<b>${v} ${unit}</b> · ${esc(min)} min · ${esc(e.state === 'post' ? 'Final' : e.detail)}`;
+      tag.innerHTML = `<div class="sweat ${tone}" role="img" aria-label="${v} of ${p.line} ${unit}"><i style="width:${fill.toFixed(1)}%"></i><s style="left:${mark.toFixed(1)}%"></s></div>
+        <b>${v}</b> / ${p.line} ${unit} · ${esc(min)} min · ${esc(e.state === 'post' ? 'Final' : e.detail)}`;
       rs.innerHTML = state === 'live'
-        ? `<span class="pill live"><i></i>Live</span><span class="small">${over ? `needs ${Math.floor(p.line) + 1 - v} more` : `${Math.floor(p.line) - v} to spare`}</span>`
+        ? `<span class="pill live"><i></i>Live</span><span class="small">${over ? `needs ${need - v} more` : `${need - 1 - v} to spare`}</span>`
         : `<span class="pill ${state}">${state === 'win' ? (e.state === 'post' ? 'Won' : 'Hit') : 'Lost'}</span><span class="small">${e.state === 'post' ? 'final · official at 9 AM' : 'decided'}</span>`;
     }
-    $('night').innerHTML = `<span class="small">Live from ESPN box scores, updated ${new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}. Official results the next morning.</span>`;
+    const at = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+    $('night').innerHTML = `<span>Tonight</span><b>${tally.w}–${tally.l}</b>${tally.w + tally.l ? `<b class="${cls(tally.u)}">${sgn(tally.u, 2)}u</b>` : ''}
+      <span class="small">${[tally.live && `${tally.live} live`, tally.pre && `${tally.pre} to tip`].filter(Boolean).join(' · ')}${tally.live || tally.pre ? ' · ' : ''}ESPN, ${at}. Official at 9 AM.</span>`;
     if (picks.every(p => { const e = eventFor(p); return e && e.state === 'post'; })) stopLive();
   } catch (e) { /* a missed tick is fine: the next one tries again */ }
 }
@@ -324,7 +343,8 @@ async function show(date) {
     DATA = date && date !== LATEST ? await getJSON(`history/${date}.json`) : (DEMO ? withDemo(LATEST_SITE) : LATEST_SITE);
     history.replaceState(null, '', !date || DATA.date === LATEST ? location.pathname : '#' + date);
     renderHead(); renderBets(); renderTonight();
-    stopLive(); LIVE_FINAL = {}; startLive();
+    document.dispatchEvent(new Event('nl:day'));               // appx.js: the share button
+    stopLive(); LIVE_FINAL = {}; LIVE_STATE = {}; startLive();
   } catch (e) { $('banner').innerHTML = `<div class="banner">Couldn't load that day (${esc(e.message)}).</div>`; }
 }
 
@@ -345,6 +365,7 @@ async function show(date) {
   $('latest').onclick = () => show(null);
 })();
 </script>
+<script src="appx.js"></script>
 <script src="statelink.js"></script>
 </body>
 </html>

@@ -1,6 +1,7 @@
 // The home-screen app's service worker: pages and data from the network when there is one, the last copy when there
 // isn't (so the app still opens on a bad signal), and the noon / 9 AM alerts (push.py sends them).
-const CACHE = 'noonline-v4';
+const CACHE = 'noonline-v5';
+const WAIT = 2500;           // on a slow signal, show the last copy after this long (the fresh one still lands in the cache)
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil((async () => {
@@ -8,16 +9,24 @@ self.addEventListener('activate', e => e.waitUntil((async () => {
   await self.clients.claim();
 })()));
 
+const keep = (r, res) => { if (res.ok && res.type === 'basic') { const c = res.clone(); return caches.open(CACHE).then(cc => cc.put(r, c)); } };   // never a 403 page
 self.addEventListener('fetch', e => {
   const r = e.request, u = new URL(r.url);
   if (r.method !== 'GET' || u.origin !== location.origin || u.pathname.startsWith('/api/') || u.searchParams.has('k')) return;
+  if (u.pathname.startsWith('/img/')) {                    // logos and icons: the cached copy, fetched once
+    e.respondWith(caches.match(r).then(hit => hit || fetch(r).then(res => { keep(r, res); return res; })));
+    return;
+  }
   e.respondWith((async () => {
+    const net = fetch(r);
+    e.waitUntil(net.then(res => keep(r, res)).catch(() => {}));     // the fresh copy goes in the cache even when the old one was shown
+    const cached = caches.match(r).then(hit => hit || (r.mode === 'navigate' ? caches.match('/') : null));
+    const slow = new Promise(ok => setTimeout(ok, WAIT)).then(() => cached);
     try {
-      const res = await fetch(r);
-      if (res.ok && res.type === 'basic') { const c = res.clone(); caches.open(CACHE).then(cc => cc.put(r, c)); }   // never a 403 page
-      return res;
+      const first = await Promise.race([net, slow]);
+      return first || await net;                            // nothing cached yet: wait for the network
     } catch (err) {
-      return (await caches.match(r)) || (r.mode === 'navigate' && await caches.match('/')) || Response.error();
+      return (await cached) || Response.error();
     }
   })());
 });

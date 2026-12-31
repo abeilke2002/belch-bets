@@ -126,7 +126,7 @@
     css.textContent = `html.app .sitenav a:not(.brand){display:none}
       html.app body{padding-bottom:calc(64px + env(safe-area-inset-bottom))}
       .tabbar{position:fixed;left:0;right:0;bottom:0;z-index:50;display:flex;background:rgba(11,13,16,.94);-webkit-backdrop-filter:blur(12px);
-        backdrop-filter:blur(12px);border-top:1px solid #22262d;padding-bottom:env(safe-area-inset-bottom)}
+        backdrop-filter:blur(12px);border-top:1px solid #22262d;padding-bottom:env(safe-area-inset-bottom);view-transition-name:tabbar}
       .tabbar a{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 0 6px;color:#7f8794;
         font:600 11px/1.2 -apple-system,system-ui,sans-serif;text-decoration:none;-webkit-tap-highlight-color:transparent}
       .tabbar a[aria-current]{color:#e8a35c}.tabbar svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;
