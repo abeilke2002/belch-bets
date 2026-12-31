@@ -537,13 +537,12 @@ body.has-fab .page { padding-bottom: 76px; }
 .cal-nav .m { font-size: 14px; color: var(--ink-2); }
 .cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; max-width: 560px; touch-action: pan-y; }
 .cal .dow { font-size: 11px; color: var(--muted); text-align: center; padding-bottom: 2px; }
-.cal .d { aspect-ratio: 1 / 1; border-radius: 8px; display: flex; flex-direction: column; justify-content: space-between; padding: 5px 6px; background: #12151a;
+.cal .d { container-type: inline-size; aspect-ratio: 1 / 1; border-radius: 8px; display: flex; flex-direction: column; justify-content: space-between; padding: 5px 4px 5px 6px; background: #12151a;
           color: var(--muted); font-size: 11px; border: 0; text-align: left; min-width: 0; }
 .cal .d.empty { background: transparent; }
 .cal .d.bet { cursor: pointer; color: var(--ink-2); }
-.cal .d.bet b { font: 700 13px var(--display); color: var(--ink); white-space: nowrap; overflow: hidden; }
+.cal .d.bet b { font: 700 13px var(--display); font-size: clamp(9px, 27cqi, 13px); letter-spacing: -.02em; color: var(--ink); white-space: nowrap; overflow: hidden; }   /* shrinks with the square */
 .cal .d.today { box-shadow: inset 0 0 0 1.5px var(--accent); }
-@media (max-width: 400px) { .cal .d.bet b { font-size: 11.5px; } }
 
 /* page transitions in the app (iOS 18.2+, Chrome): a quick cross-fade between pages, a slide when you swipe days */
 @view-transition { navigation: auto; }

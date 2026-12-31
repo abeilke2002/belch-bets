@@ -47,7 +47,7 @@
   </section>
 
   <section class="page-sec" id="cal-sec">
-    <div class="shead"><h2>By night</h2><p>Each night's units, green up and red down. Tap a night for its bets.</p></div>
+    <div class="shead"><h2>By night</h2><p id="cal-note">Each night's units, green up and red down. Tap a night for its bets.</p></div>
     <div class="cal-nav"><button class="icon" id="cal-prev" type="button" aria-label="Previous month">‹</button>
       <div style="text-align:center"><h3 id="cal-title"></h3><span class="m" id="cal-sum"></span></div>
       <button class="icon" id="cal-next" type="button" aria-label="Next month">›</button></div>
@@ -59,7 +59,7 @@
   </div>
 
   <section class="page-sec">
-    <div class="shead"><h2>By model and season</h2><p>Units, with the record underneath. Tap a cell to show it.</p></div>
+    <div class="shead"><h2>By model and season</h2><p id="ms-note">Units, with the record underneath. Tap a cell to show it.</p></div>
     <div class="mswrap"><table class="mstable"><thead id="ms-head"></thead><tbody id="ms-body"></tbody></table></div>
     <p class="note" id="ci-note">±N is the 95% range for a backtest season: how far luck alone can move a season with that many bets.</p>
   </section>
@@ -107,6 +107,7 @@ function renderSelected() {
 }
 
 function renderTable() {
+  $('ms-note').textContent = `${NL.dollars() ? 'Profit in dollars' : 'Units'}, with the record underneath. Tap a cell to show it.`;
   const f = getFilter(), rows = [...MODELS.map(M => M.m), 'all'];
   $('ms-head').innerHTML = `<tr><th>Model</th>${SEASONS.map(s => `<th class="r">${s}<span class="small" style="display:block;font-weight:400">${isLive(s) ? 'live' : 'backtest'}</span></th>`).join('')}</tr>`;
   $('ms-body').innerHTML = rows.map(m => `<tr><td><span class="rowname"><i class="mdot" style="--mc:var(--m-${m})"></i>${label(m)}</span></td>${SEASONS.map(s => {
@@ -130,6 +131,12 @@ const playRow = (b, f) => `<div class="brow">
 
 /* the calendar: one square per night, tinted by its units (green up, red down, stronger with size) */
 let CAL_MONTH = null, CAL_DAYS = {};
+// a day square's number: units to one decimal, or dollars without the $ (the month total above carries it), 1.2k past $999
+const calVal = u => {
+  if (!NL.dollars()) return sgn(u, 1);
+  const v = Math.round(Math.abs(u) * NL.unitSize()), sign = v === 0 ? '' : u > 0 ? '+' : '−';
+  return sign + (v >= 1000 ? (v / 1000).toFixed(v >= 9950 ? 0 : 1) + 'k' : v);
+};
 function renderCal() {
   const B = betsFor(getFilter(), SEASON);
   CAL_DAYS = {};
@@ -142,6 +149,7 @@ function renderCal() {
   const first = new Date(y, m - 1, 1).getDay(), n = new Date(y, m, 0).getDate(), today = todayET();
   const t = sum(B.filter(b => b.date.startsWith(CAL_MONTH)));
   $('cal-title').textContent = monthName(CAL_MONTH);
+  $('cal-note').textContent = `Each night's ${NL.dollars() ? `profit in dollars ($${NL.unitSize()} a unit)` : 'units'}, green up and red down. Tap a night for its bets.`;
   $('cal-sum').innerHTML = t.n ? `${t.wins}–${t.losses} · <span class="${cls(t.units)}">${NL.money(t.units)}</span>` : 'pending';
   $('cal-prev').disabled = i <= 0; $('cal-next').disabled = i >= months.length - 1;
   $('cal-prev').onclick = () => { CAL_MONTH = months[i - 1]; renderCal(); };
@@ -153,7 +161,7 @@ function renderCal() {
     const u = sum(D), open = D.some(b => !settled(b.result)), a = (0.14 + Math.min(Math.abs(u.units) / 5, 1) * 0.42).toFixed(2);
     const bg = !u.n || Math.abs(u.units) < 0.005 ? '' : u.units > 0 ? `background:rgba(92,198,140,${a})` : `background:rgba(238,109,100,${a})`;
     const label = `${short(date)}: ${u.n ? `${u.wins}–${u.losses}, ${NL.money(u.units)}` : ''}${open ? `${u.n ? ', ' : ''}${D.filter(b => !settled(b.result)).length} pending` : ''}`;
-    h += `<button type="button" class="d bet${today_}" data-date="${date}" style="${bg}" aria-label="${esc(label)}">${d}<b>${u.n ? (NL.dollars() ? NL.money(u.units) : sgn(u.units, 1)) : '…'}</b></button>`;
+    h += `<button type="button" class="d bet${today_}" data-date="${date}" style="${bg}" aria-label="${esc(label)}">${d}<b>${u.n ? calVal(u.units) : '…'}</b></button>`;
   }
   $('cal').innerHTML = h;
 }
