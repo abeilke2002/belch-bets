@@ -398,16 +398,35 @@ footer a { color: var(--ink-2); }
 .statedlg .go[hidden] { display: none; }
 .statedlg .x { display: block; margin: 10px auto 0; background: none; border: 0; color: inherit; opacity: .7; font: inherit; cursor: pointer; }
 
-/* add-to-slip row (Today page) */
-.slipbar { display: flex; flex-direction: column; gap: 8px; padding: 10px 14px 12px; margin: 0 0 6px;
-           border: 1px solid var(--line-2); border-radius: 10px; font-size: 14px; color: var(--ink-2); }
-.sliphead { font: 600 12px var(--display); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
-.chips { display: flex; flex-wrap: wrap; gap: 8px; }
-.slipchip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px 6px 7px; border-radius: 999px; background: var(--ink);
-            color: var(--bg); font: 700 14px var(--display); text-decoration: none; }
-.slipchip img { width: 20px; height: 20px; border-radius: 5px; }
-.slipchip small { font: 600 12px var(--display); opacity: .7; }
-.slipchip b { min-width: 18px; padding: 0 5px; border-radius: 999px; background: var(--bg); color: var(--ink); font-size: 12px; line-height: 18px; text-align: center; }
+/* add-to-slip button and sheet (Today page) */
+.slipfab { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 40;
+           display: inline-flex; align-items: center; gap: 9px; padding: 10px 14px 10px 12px; border: 0; border-radius: 999px;
+           background: var(--ink); color: var(--bg); font: 700 15px var(--display); box-shadow: 0 8px 28px rgba(0,0,0,.5); cursor: pointer; white-space: nowrap; }
+html.app .slipfab { bottom: calc(76px + env(safe-area-inset-bottom)); }
+.slipfab .logos { display: inline-flex; }
+.slipfab .logos img { width: 22px; height: 22px; border-radius: 6px; border: 2px solid var(--ink); margin-left: -6px; }
+.slipfab .logos img:first-child { margin-left: 0; }
+.slipfab b { min-width: 22px; padding: 0 6px; border-radius: 999px; background: var(--bg); color: var(--ink); font-size: 13px; line-height: 22px; text-align: center; }
+body.has-fab .page { padding-bottom: 76px; }
+.slipsheet { position: fixed; inset: 0; z-index: 60; }
+.slipsheet .scrim { position: absolute; inset: 0; background: rgba(0,0,0,.55); opacity: 0; transition: opacity .22s; }
+.slipsheet .panel { position: absolute; left: 0; right: 0; bottom: 0; max-width: 560px; margin: 0 auto; background: #14171c;
+                    border-radius: 18px 18px 0 0; padding: 8px 16px calc(16px + env(safe-area-inset-bottom)); transform: translateY(100%);
+                    transition: transform .26s cubic-bezier(.2,.8,.2,1); box-shadow: 0 -8px 30px rgba(0,0,0,.4); }
+.slipsheet.open .scrim { opacity: 1; }
+.slipsheet .panel:focus { outline: none; }
+.slipsheet.open .panel { transform: none; }
+.slipsheet .grab { width: 36px; height: 5px; border-radius: 3px; background: #3a3f48; margin: 0 auto 10px; }
+.slipsheet h3 { display: flex; justify-content: space-between; align-items: center; margin: 0 0 4px; font: 700 18px var(--display); color: var(--ink); }
+.slipsheet h3 .textbtn { font-size: 15px; color: var(--accent); }
+.sheetrow { display: flex; align-items: center; gap: 12px; padding: 12px 2px; border-top: 1px solid var(--line); color: var(--ink); text-decoration: none; }
+.sheetrow img { width: 38px; height: 38px; border-radius: 10px; flex: none; }
+.sheetrow .t { flex: 1; min-width: 0; }
+.sheetrow .t b { display: block; font: 700 15px var(--display); }
+.sheetrow .t span { display: block; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sheetrow .go { flex: none; padding: 7px 14px; border-radius: 999px; background: var(--ink); color: var(--bg); font: 700 14px var(--display); }
+.slipsheet .note { margin: 10px 2px 0; font-size: 13px; color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { .slipsheet .panel, .slipsheet .scrim { transition: none; } }
 .slipbtn { display: inline-flex; align-items: center; gap: 10px; padding: 8px 14px; border-radius: 10px; background: var(--ink); color: var(--bg);
            font: 700 14px var(--display); text-decoration: none; }
 

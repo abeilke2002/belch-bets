@@ -48,7 +48,13 @@
   </div>
 
   <div class="alertcard" id="alertcard" hidden></div>
-  <div class="slipbar" id="slipbar" hidden></div>
+  <button class="slipfab" id="slipfab" type="button" aria-haspopup="dialog" hidden></button>
+  <div class="slipsheet" id="slipsheet" role="dialog" aria-modal="true" aria-labelledby="sliptitle" hidden>
+    <div class="scrim" data-close></div>
+    <div class="panel" tabindex="-1"><div class="grab" aria-hidden="true"></div>
+      <h3 id="sliptitle">Add to slip <button class="textbtn" type="button" data-close>Done</button></h3>
+      <div id="sliprows"></div><p class="note" id="slipnote"></p></div>
+  </div>
   <div class="blist" id="bets"></div>
 
   <section class="page-sec" id="tonight-sec" hidden>
@@ -128,42 +134,57 @@ function mgmGroups(left) {
 const mgmApp = url => url.replace('//sports.{state}.betmgm.com', '//www.{state}.betmgm.com').replace('.betmgm.com/en/sports?options=', '.betmgm.com/en/sportsapp/?options=');
 // The add-to-slip row: one chip per book (logo, short name, how many bets), each opening that book's slip with its bets
 const SLIP_BOOKS = { DraftKings: ['draftkings', 'DK'], FanDuel: ['fanduel', 'FD'], BetMGM: ['betmgm', 'MGM'], Caesars: ['caesars', 'CZR'] };
-function chip(b, n, url, title, label) {
-  const st = NL.store.get('bb-state') || 'in', needState = url.includes('{state}') && !st, u = needState ? '#state' : url.replaceAll('{state}', st || '');
-  const [logo, short] = SLIP_BOOKS[b] || ['', b];
-  return `<a class="slipchip" href="${esc(u)}" title="${esc(title)}" aria-label="${esc(title)}"${needState ? ` data-url="${esc(url)}" data-name="${esc(b)}"`
-    : ' target="_blank" rel="noopener noreferrer"'}>${logo ? `<img src="img/${logo}.png" alt="">` : ''}${esc(short)}${label ? `<small>${esc(label)}</small>` : ''}<b>${n}</b></a>`;
-}
-// [count, url, title, label] for each chip of one book: one link for all its bets where the book allows it, else one each
+// The add-to-slip button: a pill above the tab bar ("Add to slip · 4") that opens a sheet with one row per sportsbook link
+const stateUrl = url => url.replaceAll('{state}', NL.store.get('bb-state') || 'in');
+// {n, url, title, players} for each link of one book: one link for all its bets where the book allows it, else one each
 function bookChips(b, P) {
-  const one = p => [1, b === 'BetMGM' ? mgmApp(p.link) : p.link, `${p.player}: open in ${b}`, p.player.split(' ').slice(-1)[0]];
-  if (b === 'BetMGM') {                                     // BetMGM: one chip per game with 2+ bets, the rest one each
+  const one = p => ({ n: 1, url: b === 'BetMGM' ? mgmApp(p.link) : p.link, title: `${p.player}: open in ${b}`, players: [p] });
+  if (b === 'BetMGM') {                                     // BetMGM: one link per game with 2+ bets, the rest one each
     const groups = mgmGroups(P), inGroup = new Set(groups.flatMap(([G]) => G));
-    return [...groups.map(([G, u]) => [G.length, u, `Add ${G.length} from ${G[0].team}–${G[0].opp || G[0].opponent} to the BetMGM slip`, G[0].team]),
+    return [...groups.map(([G, u]) => ({ n: G.length, url: u, title: `Add ${G.length} from ${G[0].team}–${G[0].opp || G[0].opponent} to the BetMGM slip`, players: G })),
             ...P.filter(p => !inGroup.has(p)).map(one)];
   }
   let u = null;
   if (P.length > 1 && MULTI[b]) try { u = MULTI[b](P.map(p => p.link)); } catch (e) {}
-  return u ? [[P.length, u, `Add all ${P.length} to the ${b} slip`, '']] : P.map(one);
+  return u ? [{ n: P.length, url: u, title: `Add all ${P.length} to the ${b} slip`, players: P }] : P.map(one);
 }
-function slipChips(open) {
+function slipLinks(open) {
   const out = [];
   for (const b of Object.keys(SLIP_BOOKS)) {
     const P = open.filter(p => p.book === b && p.link);
-    if (!P.length) continue;
-    const C = bookChips(b, P);                               // a book with more than one chip names each (player, or team)
-    for (const [n, url, title, label] of C) out.push(chip(b, n, url, title, C.length > 1 ? label : ''));
+    if (P.length) bookChips(b, P).forEach(c => out.push({ book: b, ...c }));
   }
   return out;
 }
 function renderSlips() {
-  const open = (DATA.picks || []).filter(isOpen), chips = slipChips(open), el = $('slipbar');
-  el.hidden = !chips.length;
-  if (!chips.length) return (el.innerHTML = '');
+  const open = (DATA.picks || []).filter(isOpen), links = slipLinks(open), fab = $('slipfab');
+  fab.hidden = !links.length;
+  document.body.classList.toggle('has-fab', !!links.length);
+  if (!links.length) { closeSheet(true); return; }
+  const n = links.reduce((a, c) => a + c.n, 0), books = [...new Set(links.map(c => c.book))];
+  fab.innerHTML = `<span class="logos">${books.map(b => `<img src="img/${SLIP_BOOKS[b][0]}.png" alt="">`).join('')}</span>Add to slip<b>${n}</b>`;
+  fab.setAttribute('aria-label', `Add to slip: ${n} bet${n === 1 ? '' : 's'} at ${books.join(', ')}`);
+  $('sliprows').innerHTML = links.map(c => {
+    const who = c.players.map(p => p.player.split(' ').slice(-1)[0]).join(', ');
+    return `<a class="sheetrow" href="${esc(stateUrl(c.url))}" target="_blank" rel="noopener noreferrer" title="${esc(c.title)}">
+      <img src="img/${SLIP_BOOKS[c.book][0]}.png" alt=""><span class="t"><b>${esc(c.book)}</b><span>${c.n > 1 ? `${c.n} bets · ` : ''}${esc(who)}</span></span>
+      <span class="go">Open ↗</span></a>`;
+  }).join('');
   const big = open.filter(p => p.stake && p.stake !== 1), mgm = open.some(p => p.book === 'BetMGM');
-  el.innerHTML = `<div class="sliphead">Add to slip</div><div class="chips">${chips.join('')}</div>
-    <div class="small">Bet each one as a single${mgm ? ' (BetMGM: under Straights)' : ''}.${big.length ? ` ${big.map(p => `${esc(p.player)} is ${p.stake}u`).join(', ')}.` : ''}</div>`;
+  $('slipnote').textContent = `Bet each one as a single${mgm ? ' (BetMGM: under Straights)' : ''}.${big.length ? ' ' + big.map(p => `${p.player} is ${p.stake}u`).join(', ') + '.' : ''}`;
 }
+function openSheet() {
+  const sh = $('slipsheet'); sh.hidden = false;
+  requestAnimationFrame(() => { sh.classList.add('open'); sh.querySelector('.panel').focus({ preventScroll: true }); });
+}
+function closeSheet(now) {
+  const sh = $('slipsheet'); if (sh.hidden) return;
+  sh.classList.remove('open');
+  if (now) sh.hidden = true; else setTimeout(() => { if (!sh.classList.contains('open')) sh.hidden = true; }, 260);
+}
+$('slipfab').addEventListener('click', openSheet);
+$('slipsheet').addEventListener('click', e => { if (e.target.closest('[data-close]')) { closeSheet(); $('slipfab').focus(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
 
 function betRow(p) {
   const M = MODEL[marketOf(p)], L = result(p), done = L && settled(L.result);
