@@ -182,11 +182,12 @@ function renderSlips() {
   $('slipnote').textContent = `Bet each one as a single${mgm ? ' (BetMGM: under Straights)' : ''}.${big.length ? ' ' + big.map(p => `${p.player} is ${p.stake}u`).join(', ') + '.' : ''}`;
 }
 function openSheet() {
-  const sh = $('slipsheet'); sh.hidden = false;
+  const sh = $('slipsheet'); sh.hidden = false; document.documentElement.classList.add('sheet-open');
   requestAnimationFrame(() => { sh.classList.add('open'); sh.querySelector('.panel').focus({ preventScroll: true }); });
 }
 function closeSheet(now) {
   const sh = $('slipsheet'); if (sh.hidden) return;
+  document.documentElement.classList.remove('sheet-open');
   sh.classList.remove('open');
   if (now) sh.hidden = true; else setTimeout(() => { if (!sh.classList.contains('open')) sh.hidden = true; }, 260);
 }

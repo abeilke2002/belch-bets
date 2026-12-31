@@ -162,11 +162,12 @@ function openDay(date) {
   $('ds-body').innerHTML = `<h3 id="ds-title">${esc(NL.longDate(date))} <button class="textbtn" type="button" data-close>Done</button></h3>
     <p class="small">${u.n ? `${u.wins}–${u.losses} · <span class="${cls(u.units)}">${NL.money(u.units)}</span>` : 'Pending'} · ${D.length} bet${D.length === 1 ? '' : 's'}</p>
     <div class="blist plays2">${D.map(b => playRow(b, f)).join('')}</div>`;
-  const sh = $('daysheet'); sh.hidden = false; sh.querySelector('.panel').scrollTop = 0;
+  const sh = $('daysheet'); sh.hidden = false; document.documentElement.classList.add('sheet-open'); sh.querySelector('.panel').scrollTop = 0;
   requestAnimationFrame(() => { sh.classList.add('open'); sh.querySelector('.panel').focus({ preventScroll: true }); });
 }
 function closeDay() {
   const sh = $('daysheet'); if (sh.hidden) return;
+  document.documentElement.classList.remove('sheet-open');
   sh.classList.remove('open'); setTimeout(() => { if (!sh.classList.contains('open')) sh.hidden = true; }, 260);
 }
 $('cal').addEventListener('click', e => { const b = e.target.closest('[data-date]'); if (b) openDay(b.dataset.date); });

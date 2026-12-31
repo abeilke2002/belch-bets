@@ -191,8 +191,8 @@
   const STATES = ['az','co','ct','dc','ia','il','in','ks','ky','la','ma','md','mi','nc','nh','nj','ny','oh','pa','tn','va','vt','wv','wy'];
   const ls = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} } };
   const stateOpts = cur => STATES.map(c => `<option value="${c}"${c === cur ? ' selected' : ''}>${c.toUpperCase()}</option>`).join('');
-  function sheetOpen(sh) { sh.hidden = false; requestAnimationFrame(() => { sh.classList.add('open'); sh.querySelector('.panel').focus({ preventScroll: true }); }); }
-  function sheetClose(sh, then) { sh.classList.remove('open'); setTimeout(() => { if (!sh.classList.contains('open')) { sh.hidden = true; then && then(); } }, 260); }
+  function sheetOpen(sh) { document.documentElement.classList.add('sheet-open'); sh.hidden = false; requestAnimationFrame(() => { sh.classList.add('open'); sh.querySelector('.panel').focus({ preventScroll: true }); }); }
+  function sheetClose(sh, then) { document.documentElement.classList.remove('sheet-open'); sh.classList.remove('open'); setTimeout(() => { if (!sh.classList.contains('open')) { sh.hidden = true; then && then(); } }, 260); }
   function settings() {
     const slot = document.querySelector('header.top .controls');
     if (!slot || document.getElementById('setsheet')) return;

@@ -6,12 +6,14 @@
 
   /* ---------- sheets (the add-to-slip sheet's look; one open at a time) ---------- */
   function openSheet(sh) {
+    document.documentElement.classList.add('sheet-open');
     sh.hidden = false;
     sh.querySelector('.panel').scrollTop = 0;
     requestAnimationFrame(() => { sh.classList.add('open'); sh.querySelector('.panel').focus({ preventScroll: true }); });
   }
   function closeSheet(sh) {
     if (!sh || sh.hidden) return;
+    document.documentElement.classList.remove('sheet-open');
     sh.classList.remove('open');
     setTimeout(() => { if (!sh.classList.contains('open')) sh.hidden = true; }, 260);
   }
