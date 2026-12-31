@@ -1,6 +1,6 @@
 // The home-screen app: registers the service worker (sw.js), runs the alerts switch and alert choices on the Today page,
 // keeps the icon's badge (today's bets still to be decided), refreshes when you come back to a stale page, and, in the
-// app only, puts Today / Results / Board in a tab bar at the bottom.
+// app only, puts Today / Results / Board in a tab bar at the bottom and reloads the page when you pull down from the top.
 // iPhone: alerts need the site added to the Home Screen (Share, Add to Home Screen) and opened from there (iOS 16.4+).
 (() => {
   const VAPID = 'BPAVQJXpHFyXmyZM9tDdpGr-xr38WeGQclGXHidsR6VmCuBsPfIfGOAbxjbk4qfVE_dF-7VgkE8FLMk-7a6XnG0';   // public half
@@ -150,6 +150,46 @@
     document.body.appendChild(bar);
   }
 
-  const ready = () => { tabbar(); resync.finally(render); badge(); };
+  /* ---------- pull down from the top to refresh (the app has no browser to do it) ---------- */
+  function pullToRefresh() {
+    if (!standalone || document.querySelector('.ptr')) return;
+    const css = document.createElement('style');
+    css.textContent = `.ptr{position:fixed;left:50%;top:-42px;z-index:70;width:36px;height:36px;border-radius:50%;background:#1b1f25;
+        border:1px solid #2a2f37;display:grid;place-items:center;opacity:0;transform:translate(-50%,0);pointer-events:none}
+      .ptr.snap{transition:transform .2s,opacity .2s}.ptr svg{width:20px;height:20px;fill:none;stroke:#e8a35c;stroke-width:2.2;
+        stroke-linecap:round;stroke-linejoin:round;transition:transform .15s}.ptr.armed svg{transform:rotate(180deg)}
+      .ptr.spin svg{animation:ptrspin .7s linear infinite}@keyframes ptrspin{to{transform:rotate(360deg)}}`;
+    document.head.appendChild(css);
+    const el = document.createElement('div'), ARROW = '<path d="M12 5v14M6 13l6 6 6-6"/>', TH = 70;
+    el.className = 'ptr'; el.setAttribute('aria-hidden', 'true');
+    el.innerHTML = `<svg viewBox="0 0 24 24">${ARROW}</svg>`;
+    document.body.appendChild(el);
+    let y0 = null, pull = 0, busy = false;
+    const reset = () => { el.classList.add('snap'); el.classList.remove('armed'); el.style.transform = ''; el.style.opacity = ''; };
+    addEventListener('touchstart', e => {
+      y0 = null;
+      if (busy || e.touches.length !== 1 || scrollY > 0 || e.target.closest('.slipsheet, input, select, textarea, .tabbar')) return;
+      y0 = e.touches[0].clientY; pull = 0; el.classList.remove('snap');
+    }, { passive: true });
+    addEventListener('touchmove', e => {
+      if (y0 === null) return;
+      const dy = e.touches[0].clientY - y0;
+      if (dy <= 0 || scrollY > 0) { pull = 0; el.style.opacity = '0'; return; }
+      pull = Math.min(dy * 0.5, 110);
+      el.style.transform = `translate(-50%, ${pull}px)`; el.style.opacity = String(Math.min(pull / TH, 1));
+      el.classList.toggle('armed', pull >= TH);
+    }, { passive: true });
+    addEventListener('touchend', () => {
+      if (y0 === null) return;
+      y0 = null;
+      if (pull < TH) return reset();
+      busy = true; el.classList.add('snap', 'spin'); el.classList.remove('armed');
+      el.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 4a8 8 0 1 0 8 8"/></svg>';
+      el.style.transform = `translate(-50%, ${TH}px)`; el.style.opacity = '1';
+      setTimeout(() => location.reload(), 120);
+    }, { passive: true });
+  }
+
+  const ready = () => { tabbar(); pullToRefresh(); resync.finally(render); badge(); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready); else ready();
 })();
