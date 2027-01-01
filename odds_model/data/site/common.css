@@ -306,7 +306,19 @@ footer a { color: var(--ink-2); }
 
 /* ---------- Today and Results pages (app.js) ---------- */
 /* Model colors: identity only (dots, chips, the selected filter). Green/red stay for wins/losses. */
-:root { --m-points: #e8a35c; --m-rebounds: #5fa8f0; --m-assists: #b58cf2; --m-all: #d7dbe1; }
+:root { --m-points: #e8a35c; --m-rebounds: #5fa8f0; --m-assists: #b58cf2; --m-shots: #e0e35a; --m-all: #d7dbe1; }   /* shots: NHL (checked apart from the three NBA colors, normal and colorblind) */
+/* the two leagues on one page: a league header over its models' groups, a league tag where rows mix */
+.sporthead { display: flex; align-items: baseline; gap: 12px; padding: 26px 0 2px; border-bottom: 1px solid var(--line-2); }
+.blist > .sporthead:first-child { padding-top: 6px; }
+.sporthead h2 { font: 800 21px/1.1 var(--display); letter-spacing: -.01em; margin: 0; }
+.sporthead small { font-size: 13px; color: var(--muted); }
+.sporthead .paper { margin-left: auto; font-size: 12px; color: var(--ink-2); border: 1px solid var(--line-2); border-radius: 999px; padding: 2px 10px; white-space: nowrap; }
+button.ghead { width: 100%; border: 0; background: none; text-align: left; cursor: pointer; color: inherit; }
+button.ghead:hover .gname { text-decoration: underline; text-underline-offset: 3px; }
+.lg { display: inline-block; font: 700 10.5px/1 var(--body); letter-spacing: .04em; color: var(--ink-2); border: 1px solid var(--line-2); border-radius: 4px; padding: 2px 4px; margin-right: 6px; vertical-align: 1px; }
+.seg.filter .one { box-shadow: inset 0 0 0 1px var(--line-2); }
+.scell .t em { font-style: normal; font-size: 11px; color: var(--muted); margin-left: auto; }
+.games .ghd { grid-column: 1 / -1; font-size: 12.5px; color: var(--muted); padding: 12px 0 2px; }
 .mdot { width: 8px; height: 8px; border-radius: 2px; background: var(--mc, var(--m-all)); display: inline-block; flex: none; }
 .mchip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-2); white-space: nowrap; }
 .seg.filter button { display: inline-flex; align-items: center; gap: 7px; }
@@ -492,7 +504,7 @@ body.has-fab .page { padding-bottom: 76px; }
 .bs-curve text { fill: var(--ink-2); font: 600 11.5px var(--body); }
 .bs-curve .pjt { fill: var(--muted); }
 .bs-curve figcaption { font-size: 12.5px; color: var(--muted); }
-.bs-figs, .bs-avg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0 4px; }
+.bs-figs, .bs-avg { display: grid; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); gap: 8px; margin: 12px 0 4px; }
 .bs-figs div, .bs-avg div { display: grid; gap: 1px; }
 .bs-figs b, .bs-avg b { font: 700 19px var(--display); color: var(--ink); }
 .bs-figs b.pos { color: var(--win); } .bs-figs b.neg { color: var(--loss); }
@@ -675,3 +687,8 @@ html[data-swipe="prev"]::view-transition-new(root) { animation: .22s cubic-bezie
 .rdone { justify-self: center; color: var(--muted); font-size: 15px; }
 .rhint { position: absolute; bottom: calc(env(safe-area-inset-bottom) + 18px); left: 0; right: 0; text-align: center; margin: 0; font-size: 12.5px; color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { .rslide, .rbar i { animation: none; } .rbars i.now b { animation: none; width: 100%; } }
+.mstable tr.tsep td { border-top: 1px solid var(--line-2); }
+
+.mswitch { overflow-x: auto; scrollbar-width: none; }
+.mswitch::-webkit-scrollbar { display: none; }
+@media (max-width: 440px) { .mswitch a { padding: 6px 10px; gap: 5px; } }

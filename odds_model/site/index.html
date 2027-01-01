@@ -23,7 +23,7 @@
   <header class="top">
     <nav class="sitenav" aria-label="Site">
       <a class="brand" href="./">The Noon <span>Line</span></a>
-      <a href="./" aria-current="page">Today</a><a href="results.html">Results</a><a href="points.html" id="board-link">Board</a><a href="nhl.html">NHL</a>
+      <a href="./" aria-current="page">Today</a><a href="results.html">Results</a><a href="points.html" id="board-link">Board</a>
     </nav>
     <div class="controls">
       <span class="daynav">
@@ -44,7 +44,7 @@
   </div>
 
   <div class="toolbar">
-    <div class="seg filter" id="filter" role="group" aria-label="Model"></div>
+    <div class="seg filter" id="filter" role="group" aria-label="League"></div>
     <div class="nightsum" id="night"></div>
   </div>
 
@@ -83,8 +83,8 @@
 <script src="app.js"></script>
 <script src="livemodel.js"></script>
 <script>
-const { $, esc, sgn, odds, cls, cap, longDate, short, weekday, todayET, tipET, seasonOf, getJSON, MODELS, MODEL, marketOf,
-        settled, getFilter, filterSeg, book, statePicker, sum, pill, mchip } = NL;
+const { $, esc, sgn, odds, cls, cap, longDate, short, weekday, todayET, tipET, seasonOf, getJSON, MODELS, MODEL, SPORTS, SPORT,
+        marketOf, sportOf, settled, getFilter, inFilter, filterModels, filterSeg, book, statePicker, sum, pill, mchip } = NL;
 // ?demo: a few of today's lines shown as extra bets (one more FanDuel, two DraftKings), on this screen only, to preview
 // the slip buttons
 const DEMO = new URLSearchParams(location.search).has('demo');
@@ -99,13 +99,20 @@ function withDemo(site) {
   }
   return Object.assign({}, site, { picks: [...(site.picks || []), ...add] });
 }
-let DATA = null, LATEST = null, LATEST_SITE = null, DATES = [], LEDGER = [], SITE_LEDGER = [];
+let DATA = null, LATEST = null, LATEST_SITE = null, DATES = [], LEDGER = [], SITE_LEDGER = [], LEAGUES = null;
 
 // Why a model has no bets on the shown day (as the noon X post says)
 function noBetsReason(m) {
+  const later = DATA.date >= todayET() ? 'bets post around noon ET' : 'no run this day';
+  if (MODEL[m].sport === 'nhl') {
+    const H = DATA.nhl || {};
+    if (!H.posted) return later;
+    return String(H.message || 'none cleared the 2% minimum').replace(/^No bets: /, '').replace(/\.$/, '').replace(/^./, c => c.toLowerCase());
+  }
+  if (!DATA.nbaPosted) return later;
   if ((DATA.message || '').startsWith('No bets: the site sits out')) return 'the site sits out the last two weeks of the season';
   const board = m === 'points' ? DATA.board : DATA.markets?.[m]?.board;
-  if (!(DATA.games || []).length) return 'no games';
+  if (!(DATA.games || []).some(g => g.sport !== 'nhl')) return 'no games';
   if (!board || !board.length) return `no ${m} lines posted`;
   const top = board.filter(r => r.play !== 'skip');
   return top.length ? `best eligible edge ${sgn(Math.max(...top.map(r => r.edge)) * 100)}%, under the 2% minimum`
@@ -201,21 +208,25 @@ function betRow(p) {
   const stake = p.stake && p.stake !== 1 ? ` <span class="stake">· ${p.stake}u</span>` : '';
   const tip = tipET(p.commence_time);
   return `<div class="brow" data-key="${esc(liveKey(p))}">
-    <div><div class="pn">${esc(p.player)}</div><div class="small">${esc(p.team)} vs ${esc(p.opp || p.opponent)}${tip ? ' · ' + tip : ''}</div></div>
+    <div><div class="pn">${esc(p.player)}</div><div class="small">${esc(p.team)} ${p.sport === 'nhl' && !p.home ? 'at' : 'vs'} ${esc(p.opp || p.opponent)}${tip ? ' · ' + tip : ''}</div></div>
     <div class="bet"><div class="bl">${cap(p.side)} ${p.line} ${M.unit}${stake}</div>
-      <div class="px"><span class="price">${odds(p.price)}</span>${book(p.book, p.link)}</div>${nowTag(p)}<div class="livetag" hidden></div></div>
-    <div class="rs">${pill(done ? L.result : null)}${done ? `<span class="small">${L.points != null ? `${L.points} ${M.unit} · ` : ''}<span class="${cls(L.units)}">${NL.money(L.units)}</span></span>` : ''}</div>
+      <div class="px"><span class="price">${odds(p.price)}</span>${book(p.book, p.link, p.sport)}</div>${nowTag(p)}<div class="livetag" hidden></div></div>
+    <div class="rs">${pill(done ? L.result : null)}${done ? `<span class="small">${L.points != null ? `${L.points} ${NL.unitFor(M.m, L.points)} · ` : ''}<span class="${cls(L.units)}">${NL.money(L.units)}</span></span>` : ''}</div>
   </div>`;
 }
 
 function renderBets() {
-  const f = getFilter(), picks = (DATA.picks || []).filter(p => f === 'all' || marketOf(p) === f);
-  const show = f === 'all' ? MODELS : [MODEL[f]];
-  $('bets').innerHTML = show.map(M => {
-    const P = picks.filter(p => marketOf(p) === M.m).sort((a, b) => b.edge - a.edge);
-    const head = f === 'all' ? `<div class="ghead"><i class="mdot" style="--mc:var(--m-${M.m})"></i>${M.name}<small>${P.length ? `${P.length} bet${P.length === 1 ? '' : 's'}` : ''}${M.m === 'rebounds' ? ' · unders only' : ''}</small></div>` : '';
-    const rows = P.length ? P.map(betRow).join('') : `<div class="brow nobet">No ${M.m} bets: ${esc(noBetsReason(M.m))}.</div>`;
-    return head + rows;
+  const f = getFilter(), picks = (DATA.picks || []).filter(p => inFilter(p, f)), Ms = filterModels(f);
+  $('bets').innerHTML = SPORTS.filter(S => Ms.some(M => M.sport === S.s)).map(S => {
+    const SM = Ms.filter(M => M.sport === S.s), SP = picks.filter(p => sportOf(p) === S.s);
+    const paper = S.s === 'nhl' && DATA.nhl?.paper ? '<span class="paper" title="Tracked at the noon price, not yet bet with real money">Paper trading</span>' : '';
+    const head = `<div class="sporthead"><h2>${S.name}</h2><small>${SP.length ? `${SP.length} bet${SP.length === 1 ? '' : 's'}` : 'no bets'}</small>${paper}</div>`;
+    return head + SM.map(M => {
+      const P = SP.filter(p => marketOf(p) === M.m).sort((a, b) => b.edge - a.edge);
+      const gh = SM.length > 1 || MODEL[f] ? `<button type="button" class="ghead" data-m="${M.m}" title="Show only ${M.long}"><i class="mdot" style="--mc:var(--m-${M.m})"></i><span class="gname">${M.long}</span><small>${P.length ? `${P.length} bet${P.length === 1 ? '' : 's'}` : ''}${M.note === 'Unders only' || M.note === 'Mostly unders' ? ` · ${M.note.toLowerCase()}` : ''}</small></button>` : '';
+      const rows = P.length ? P.map(betRow).join('') : `<div class="brow nobet">No ${M.long.toLowerCase()} bets: ${esc(noBetsReason(M.m))}.</div>`;
+      return gh + rows;
+    }).join('');
   }).join('');
   renderSlips();
   // the night's total once every shown bet is settled
@@ -231,7 +242,7 @@ function renderHead() {
   $('dateline').textContent = longDate(DATA.date);
   $('banner').innerHTML = DATA.status === 'error' ? `<div class="banner">This day's update failed. ${esc(DATA.message)}</div>` : '';
   $('title').textContent = DATA.date === today ? "Today's bets" : isLatest && DATA.date < today ? `${weekday(DATA.date)}'s bets` : `Bets for ${short(DATA.date)}`;
-  const n = picks.length, by = MODELS.map(M => [M.name.toLowerCase(), picks.filter(p => marketOf(p) === M.m).length]).filter(x => x[1]);
+  const n = picks.length, by = MODELS.map(M => [`${SPORT[M.sport].name} ${M.name.toLowerCase()}`, picks.filter(p => marketOf(p) === M.m).length]).filter(x => x[1]);
   const posted = DATA.updated ? ` Posted ${String(DATA.updated).replace(/^\d{4}-\d{2}-\d{2}\s*/, '')}.` : '';
   $('sub').textContent = (n ? `${n} bet${n === 1 ? '' : 's'}: ${by.map(([k, v]) => `${v} ${k}`).join(', ')}.` : 'No bets this day.') + posted +
     (isLatest && DATA.date < today ? " Today's bets post around noon ET." : '');
@@ -240,23 +251,29 @@ function renderHead() {
 }
 
 function renderTonight() {
-  // mornings: the latest page is last night's, and the results run adds tonight's games
-  const today = todayET(), T = DATA.date === LATEST && DATA.date < today && LATEST_SITE?.tonight?.date === today ? LATEST_SITE.tonight : null;
-  const G = T ? T.games : DATA.date === today ? (DATA.games || []) : [];
+  // mornings: the latest page is last night's, and the results runs add tonight's games (both leagues)
+  const today = todayET(), T = DATA.date === LATEST && DATA.date < today ? NL.tonightOf(LEAGUES) : null;
+  const f = getFilter(), lg = f === 'all' ? null : SPORT[f] ? f : MODEL[f].sport;
+  const G = (T ? T.games : DATA.date === today ? (DATA.games || []) : []).filter(g => !lg || (g.sport || 'nba') === lg);
   $('tonight-sec').hidden = !G.length;
   if (!G.length) return;
   const b2b = G.flatMap(g => g.b2b || []);
   $('tonight-h').textContent = T ? "Tonight's games" : `${G.length} game${G.length === 1 ? '' : 's'} today`;
-  $('tonight-sub').textContent = (T ? 'Bets post around noon ET.' : '') + (b2b.length ? ` On a back-to-back (players skipped): ${b2b.join(', ')}.` : '');
-  $('tonight').innerHTML = G.map(g => `<div class="game"><span>${esc(g.away)} at ${esc(g.home)}</span><span>${esc(g.tip || '')}</span></div>`).join('');
+  $('tonight-sub').textContent = (T ? 'Bets post around noon ET.' : '') + (b2b.length ? ` NBA back-to-back (players skipped): ${b2b.join(', ')}.` : '');
+  const two = new Set(G.map(g => g.sport || 'nba')).size > 1;
+  $('tonight').innerHTML = SPORTS.map(S => {
+    const SG = G.filter(g => (g.sport || 'nba') === S.s);
+    return !SG.length ? '' : (two ? `<div class="ghd">${S.name} · ${SG.length} game${SG.length === 1 ? '' : 's'}</div>` : '') +
+      SG.map(g => `<div class="game"><span>${esc(g.away)} at ${esc(g.home)}</span><span>${esc(g.tip || '')}</span></div>`).join('');
+  }).join('');
 }
 
 function renderSeason() {
   const live = seasonOf(LATEST || todayET()), L = SITE_LEDGER.filter(b => seasonOf(b.date) === live);
-  const cells = [...MODELS.map(M => ({ m: M.m, name: M.name, t: sum(L.filter(b => marketOf(b) === M.m)) })), { m: 'all', name: 'All models', t: sum(L) }];
-  $('season-sub').textContent = `${live}, every bet at the noon price${L.some(b => b.corrected) ? ' (Nov 7 and 8 as re-made after a model fix)' : ''}.`;
+  const cells = [...MODELS.map(M => ({ m: M.m, name: M.name, lg: SPORT[M.sport].name, t: sum(L.filter(b => marketOf(b) === M.m)) })), { m: 'all', name: 'All bets', lg: '', t: sum(L) }];
+  $('season-sub').textContent = `${live}, every bet at the noon price${L.some(b => b.corrected) ? ' (NBA Nov 7 and 8 as re-made after a model fix)' : ''}${L.some(b => b.sport === 'nhl') || LEAGUES?.nhl ? '. NHL from Jan 2' : ''}.`;
   $('season').innerHTML = cells.map(c => `<a class="scell" href="results.html" data-f="${c.m}" style="--mc:var(--m-${c.m})">
-    <span class="t"><i class="mdot"></i>${c.name}</span>
+    <span class="t"><i class="mdot"></i>${c.name}${c.lg ? `<em>${c.lg}</em>` : ''}</span>
     <span class="u ${c.t.n ? cls(c.t.units) : 'muted'}">${c.t.n ? NL.money(c.t.units, 1) : '–'}</span>
     <span class="k">${c.t.n ? `${c.t.wins}–${c.t.losses} · ${sgn(c.t.roi * 100)}% return` : 'no settled bets yet'}</span></a>`).join('');
   $('season').querySelectorAll('.scell').forEach(a => a.onclick = () => NL.store.set('bb-filter', a.dataset.f));
@@ -264,12 +281,13 @@ function renderSeason() {
 
 /* ---------- live: ESPN box scores in the browser while the latest day's bets are being played ----------
    Display only. The 9 AM results run grades the bets for the record. ESPN allows cross-site requests. */
-const ESPN = 'https://site.web.api.espn.com/apis/site/v2/sports/basketball/nba';   // this host answers browsers (site.api refuses some)
-const ESPN_TEAM = { GSW: 'GS', NOP: 'NO', NYK: 'NY', SAS: 'SA', UTA: 'UTAH', WAS: 'WSH' };
-const STAT_KEY = { points: 'points', rebounds: 'rebounds', assists: 'assists' };
-// ESPN's '6:16 - 4th' -> 'Q4 6:16' ('Halftime', 'End of 3rd' as they are)
-const gameClock = d => { const m = String(d || '').match(/^([\d:.]+) - (\d)(?:st|nd|rd|th)$/); if (m) return `Q${m[2]} ${m[1]}`;
-  const o = String(d || '').match(/^([\d:.]+) - (\d*OT)$/); return o ? `${o[2]} ${o[1]}` : d; };
+const ESPN = { nba: 'https://site.web.api.espn.com/apis/site/v2/sports/basketball/nba',    // this host answers browsers (site.api refuses some)
+               nhl: 'https://site.web.api.espn.com/apis/site/v2/sports/hockey/nhl' };
+const ESPN_TEAM = { nba: { GSW: 'GS', NOP: 'NO', NYK: 'NY', SAS: 'SA', UTA: 'UTAH', WAS: 'WSH' },
+                    nhl: { TBL: 'TB', NJD: 'NJ', SJS: 'SJ', LAK: 'LA' } };
+// ESPN's '6:16 - 4th' -> 'Q4 6:16' (NBA) or 'P3 6:16' (NHL); 'Halftime', 'End of 3rd' as they are
+const gameClock = (d, sport) => { const m = String(d || '').match(/^([\d:.]+) - (\d)(?:st|nd|rd|th)$/); if (m) return `${sport === 'nhl' ? 'P' : 'Q'}${m[2]} ${m[1]}`;
+  const o = String(d || '').match(/^([\d:.]+) - (\d*OT|SO)$/); return o ? `${o[2]} ${o[1]}` : d; };
 const liveKey = p => `${marketOf(p)}|${p.player}|${p.side}`;
 const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[.'’]/g, '')
   .replace(/\b(jr|sr|ii|iii|iv)\b/g, '').replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -285,19 +303,20 @@ async function liveTick() {
   if (!liveWanted()) return stopLive();
   if (document.visibilityState === 'hidden') return;              // resumes on the next tick when the tab is back
   try {
-    const sb = await (await fetch(`${ESPN}/scoreboard?dates=${DATA.date.replaceAll('-', '')}`, { cache: 'no-store' })).json();
-    const events = (sb.events || []).map(e => ({ id: e.id, state: e.status?.type?.state, detail: e.status?.type?.shortDetail || '',
+    const leagues = [...new Set((DATA.picks || []).map(sportOf))];
+    const boards = await Promise.all(leagues.map(async lg => [lg, await (await fetch(`${ESPN[lg]}/scoreboard?dates=${DATA.date.replaceAll('-', '')}`, { cache: 'no-store' })).json()]));
+    const events = boards.flatMap(([lg, sb]) => (sb.events || []).map(e => ({ id: e.id, sport: lg, state: e.status?.type?.state, detail: e.status?.type?.shortDetail || '',
       clock: { period: e.status?.period, displayClock: e.status?.displayClock }, tip: e.date,
       comp: (e.competitions?.[0]?.competitors || []).map(c => ({ abbr: c.team?.abbreviation, score: c.score, home: c.homeAway === 'home' })),
-      teams: e.competitions?.[0]?.competitors?.map(c => c.team?.abbreviation) || [] }));
-    const eventFor = p => { const t = ESPN_TEAM[p.team] || p.team; return events.find(e => e.teams.includes(t)); };
+      teams: e.competitions?.[0]?.competitors?.map(c => c.team?.abbreviation) || [] })));
+    const eventFor = p => { const lg = sportOf(p), t = ESPN_TEAM[lg][p.team] || p.team; return events.find(e => e.sport === lg && e.teams.includes(t)); };
     const picks = DATA.picks || [], need = [...new Set(picks.map(eventFor).filter(e => e && e.state !== 'pre').map(e => e.id))];
     renderStrip(events, picks, eventFor);
     const boxes = {};
     await Promise.all(need.map(async id => {
       const e = events.find(x => x.id === id);
       if (LIVE_FINAL[id]) { boxes[id] = LIVE_FINAL[id]; return; }
-      const d = await (await fetch(`${ESPN}/summary?event=${id}`, { cache: 'no-store' })).json();
+      const d = await (await fetch(`${ESPN[e.sport]}/summary?event=${id}`, { cache: 'no-store' })).json();
       SUMS[id] = d;                                                     // the live model replays its plays
       const players = {};
       for (const team of d.boxscore?.players || []) for (const blk of team.statistics || []) for (const a of blk.athletes || []) {
@@ -319,6 +338,9 @@ async function liveTick() {
       const e = eventFor(p), tag = row.querySelector('.livetag'), rs = row.querySelector('.rs'), unit = MODEL[marketOf(p)].unit;
       if (!e || e.state === 'pre') { tag.hidden = true; tally.pre++; if (p.p != null) tally.ev += p.p * win(p) - (1 - p.p) * (p.stake ?? 1); continue; }
       const pl = boxes[e.id]?.[norm(p.player)];
+      if (!pl && e.state === 'post' && sportOf(p) === 'nhl') {             // an NHL scratch isn't in the box score at all
+        tag.hidden = false; tag.textContent = "Didn't play"; rs.innerHTML = '<span class="pill other">Scratched · void</span>'; LIVE_STATE[liveKey(p)] = { state: 'void' }; continue;
+      }
       if (!pl) { tag.hidden = false; tag.textContent = `${e.detail} · no box score line yet`; tally.live++; continue; }
       if (pl.dnp) {
         tag.hidden = false; tag.textContent = e.state === 'post' ? `Didn't play${pl.reason ? ` (${pl.reason.toLowerCase()})` : ''}` : `${e.detail} · hasn't played`;
@@ -326,12 +348,12 @@ async function liveTick() {
         else tally.live++;
         continue;
       }
-      const v = +pl.st[STAT_KEY[marketOf(p)]] || 0, min = pl.st.minutes || '0', over = p.side === 'OVER';
+      const v = +pl.st[MODEL[marketOf(p)].stat] || 0, min = pl.st.minutes || pl.st.timeOnIce || '0', over = p.side === 'OVER';
       const decided = v > p.line;                                       // an over that's cleared has won; an under that's gone over has lost
       const state = e.state === 'post' ? (over ? (v > p.line ? 'win' : 'loss') : (v < p.line ? 'win' : 'loss')) : decided ? (over ? 'win' : 'loss') : 'live';
       // live: the hit-chance model (score, time left, minutes, fouls, on the floor)
       let hc = null;
-      if (state === 'live' && window.LiveModel && SUMS[e.id] && pl.id) try {
+      if (state === 'live' && sportOf(p) === 'nba' && window.LiveModel && SUMS[e.id] && pl.id) try {   // the hit-chance model is basketball's
         const X = DATA.explain?.[`${marketOf(p)}:${p.PLAYER_ID}`];
         const prior = { stat: +p.proj || +p.season || p.line, min: +X?.minutes?.pred || 30 };
         const s = LiveModel.standing(SUMS[e.id], pl.id, e.clock);
@@ -350,7 +372,7 @@ async function liveTick() {
       tag.hidden = false;
       // one quiet line: a thin bar, the stat against the line, the game clock (minutes and the rest are in the bet sheet)
       tag.innerHTML = `<span class="sweat ${tone}" role="img" aria-label="${v} of ${p.line} ${unit}"><i style="width:${fill.toFixed(1)}%"></i><s style="left:${mark.toFixed(1)}%"></s></span>
-        <span><b>${v}</b> of ${p.line} · ${esc(e.state === 'post' ? 'Final' : gameClock(e.detail))}</span>`;
+        <span><b>${v}</b> of ${p.line} · ${esc(e.state === 'post' ? 'Final' : gameClock(e.detail, e.sport))}</span>`;
       rs.innerHTML = state === 'live'
         ? `<span class="pill live"><i></i>Live</span>${hc ? `<span class="hc"><b>${LiveModel.shown(hc.p)}%</b> to hit${prevP != null && Math.abs(hc.p - prevP) >= 0.02 ? (hc.p > prevP ? ' <i class="up">▲</i>' : ' <i class="dn">▼</i>') : ''}</span>` : `<span class="small">${over ? `needs ${need - v} more` : `${need - 1 - v} to spare`}</span>`}`
         : `<span class="pill ${state}">${state === 'win' ? (e.state === 'post' ? 'Won' : 'Hit') : 'Lost'}</span><span class="small">${e.state === 'post' ? 'final' : 'decided'}</span>`;
@@ -371,11 +393,12 @@ function renderStrip(events, picks, eventFor) {
   strip.hidden = !G.some(e => e.state !== 'pre');
   if (strip.hidden) return;
   G.sort((a, b) => rank[a.state] - rank[b.state] || String(a.tip).localeCompare(String(b.tip)));
+  const two = new Set(G.map(e => e.sport)).size > 1;
   strip.innerHTML = G.map(e => {
     const [aw, hm] = [e.comp.find(c => !c.home), e.comp.find(c => c.home)];
     const sc = e.state === 'pre' ? '' : `${esc(aw?.abbr)} <b>${esc(aw?.score)}</b> · ${esc(hm?.abbr)} <b>${esc(hm?.score)}</b>`;
-    const clock = e.state === 'pre' ? `${esc(aw?.abbr)} at ${esc(hm?.abbr)} · ${tipET(e.tip)}` : e.state === 'post' ? 'Final' : esc(gameClock(e.detail));
-    return `<button type="button" class="gchip ${e.state}" data-keys="${esc(by.get(e).map(liveKey).join('\n'))}">${e.state === 'in' ? '<i></i>' : ''}${sc}<small>${clock}</small></button>`;
+    const clock = e.state === 'pre' ? `${esc(aw?.abbr)} at ${esc(hm?.abbr)} · ${tipET(e.tip)}` : e.state === 'post' ? 'Final' : esc(gameClock(e.detail, e.sport));
+    return `<button type="button" class="gchip ${e.state}" data-keys="${esc(by.get(e).map(liveKey).join('\n'))}">${e.state === 'in' ? '<i></i>' : ''}${sc}<small>${two ? `${SPORT[e.sport].name} · ` : ''}${clock}</small></button>`;
   }).join('');
 }
 $('gamestrip').addEventListener('click', e => {
@@ -392,7 +415,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 async function show(date) {
   try {
-    DATA = date && date !== LATEST ? await getJSON(`history/${date}.json`) : (DEMO ? withDemo(LATEST_SITE) : LATEST_SITE);
+    DATA = date && date !== LATEST ? await NL.loadDay(LEAGUES, date) : (DEMO ? withDemo(LATEST_SITE) : LATEST_SITE);
     history.replaceState(null, '', !date || DATA.date === LATEST ? location.pathname : '#' + date);
     renderHead(); renderBets(); renderTonight();
     document.dispatchEvent(new Event('nl:day'));               // appx.js: the share button
@@ -401,12 +424,17 @@ async function show(date) {
 }
 
 (async () => {
-  try { DATES = await getJSON('history/index.json'); } catch (e) { DATES = []; }
-  try { LATEST_SITE = await getJSON('picks.json'); LATEST = LATEST_SITE.date; } catch (e) { $('banner').innerHTML = `<div class="banner">Couldn't load the data.</div>`; return; }
-  LEDGER = LATEST_SITE.record?.ledger || [];            // the posted bets, results as of now (each day's rows)
-  SITE_LEDGER = LATEST_SITE.record?.site_ledger || LEDGER;   // the season record (the Results page and the X update use it)
-  const boardLink = () => { const f = getFilter(); $('board-link').href = f === 'all' ? 'points.html' : MODEL[f].page; };
-  filterSeg($('filter'), () => { renderBets(); boardLink(); if (LIVE_ON) liveTick(); });
+  try {
+    LEAGUES = await NL.loadLeagues();                   // NBA (picks.json, history/) and NHL (nhl.json, nhl_history/), merged by day
+    DATES = LEAGUES.dates; LATEST = LEAGUES.latest;
+    if (!LATEST) throw new Error('no days');
+    LATEST_SITE = await NL.loadDay(LEAGUES, LATEST);
+  } catch (e) { $('banner').innerHTML = `<div class="banner">Couldn't load the data.</div>`; return; }
+  LEDGER = LEAGUES.ledger;                              // the posted bets, results as of now (each day's rows), both leagues
+  SITE_LEDGER = LEAGUES.siteLedger;                     // the season record (the Results page and the X update use it)
+  const boardLink = () => { const f = getFilter(); $('board-link').href = f === 'all' || f === 'nba' ? 'points.html' : f === 'nhl' ? 'nhl.html' : MODEL[f].page; };
+  filterSeg($('filter'), () => { renderBets(); renderTonight(); boardLink(); if (LIVE_ON) liveTick(); });
+  $('bets').addEventListener('click', e => { const g = e.target.closest('button.ghead'); if (g) $('filter').setFilter(g.dataset.m); });
   try { localStorage.removeItem('bb-placed'); } catch (e) {}     // the old placed checklist's saved marks
   boardLink();
   renderSeason();

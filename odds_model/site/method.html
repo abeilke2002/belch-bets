@@ -132,7 +132,8 @@ section > h2 .step { font: 500 13px/1 var(--body); color: var(--muted); }
       <span class="label">Methodology</span>
       <h1>How a pick is made</h1>
       <p class="lede">Every game day at noon ET, a model reads the official injury report and the player-points lines at four
-        sportsbooks, then bets every prop where it finds enough of an edge. This page explains each step, the rule it follows, and how it has done.</p>
+        sportsbooks, then bets every prop where it finds enough of an edge. This page explains each step, the rule it follows, and how it has done.
+        The NHL's shots-on-goal model works the same way: <a href="#nhl">see NHL shots</a>.</p>
     </div>
 
     <section id="short">
@@ -332,6 +333,27 @@ edge = P(side) − break-even(best price)</div>
         <li><b>Anything a sportsbook knows that public data doesn't.</b> That's why the model leans on the market instead of
           replacing it.</li>
       </ul>
+    </section>
+
+    <section id="nhl">
+      <h2>NHL shots on goal</h2>
+      <p>The same idea on the ice. Shots depend on ice time the way rebounds and assists depend on minutes, so the model
+        projects ice time first, then shots.</p>
+      <ul>
+        <li><b>Ice time.</b> A model trained on every NHL game since 2019-20 projects each skater's minutes tonight, split into
+          even strength, power play and penalty kill. It misses by about 1.8 minutes, about 8% better than his season average.</li>
+        <li><b>Shots.</b> A second model projects his shots from that ice time, his shot rate, his share of his team's shots and
+          how many shots the opponent allows. A shot count is a count, so the chance of each number comes from a Poisson
+          curve on the projection.</li>
+        <li><b>The market.</b> That chance is blended with the books' no-vig price. The blend learned on earlier seasons how much
+          to trust each side, about two parts market to one part model.</li>
+        <li><b>The bets.</b> A bet when the blend beats what the best price at your four books needs by 2% or more, one per game,
+          the night's top 5, 1 unit each.</li>
+      </ul>
+      <p>Backtested against real noon lines, 2024-25 to 2026-27, each season predicted by models that never saw it: about 3.4
+        bets a night, 56.8% won, +8.9% return. Almost every bet is an under. At noon, books price overs as if they hit 51% of
+        the time, and they hit 48%; the model picks which unders to take (blind unders return only about 1%). NHL bets count
+        in the same record as the NBA's, on the Today and Results pages, from Jan 2, 2027.</p>
     </section>
 
     <section id="terms">

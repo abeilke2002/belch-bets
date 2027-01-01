@@ -16,6 +16,7 @@ import glob
 import json
 import re
 import unicodedata
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -91,6 +92,9 @@ def lines():
     g = ['date', 'event', 't1', 't2', 'player', 'line']
     best = x.pivot_table(index=g, columns='over', values='price', aggfunc='max')
     best = best.rename(columns={True: 'over_price', False: 'under_price'})
+    for side, col in ((True, 'over_book'), (False, 'under_book')):      # which book had that best price
+        y = x[x.over == side].sort_values('price').groupby(g).tail(1).set_index(g)
+        best = best.join(y[['book']].rename(columns={'book': col}))
     pair = x.pivot_table(index=g + ['book'], columns='over', values='dec', aggfunc='max').dropna()
     pair['p'] = (1 / pair[True]) / (1 / pair[True] + 1 / pair[False])
     mkt = pair.groupby(level=g).p.mean().rename('p_mkt')
@@ -190,5 +194,35 @@ def main():
     m.drop(columns='bin').to_parquet(NHL / 'sog_lines_matched.parquet')
 
 
+BOOK_NAMES = {'draftkings': 'DraftKings', 'fanduel': 'FanDuel', 'betmgm': 'BetMGM', 'williamhill_us': 'Caesars'}
+
+
+def site_seasons(min_edge=0.02, top=5):
+    """site/seasons_shots.json for the Results page: the live rule (nhl_daily.py) on each backtest season with a blend."""
+    m = pd.read_parquet(NHL / 'sog_lines_matched.parquet')
+    m = m[m.p_blend.notna()]
+    b = bets(m, 'p_blend', min_edge).sort_values('edge', ascending=False).drop_duplicates('gameId')
+    b = b.groupby('date', group_keys=False).head(top).sort_values(['date', 'edge'], ascending=[True, False])
+    out = []
+    for yr, g in b.groupby('yr'):
+        rows = [{'date': r.date, 'player': r.skaterFullName, 'team': r.teamAbbrev, 'opponent': r.opponentTeamAbbrev,
+                 'market': 'shots', 'side': 'OVER' if r.side_over else 'UNDER', 'line': float(r.line),
+                 'price': int(r.price), 'book': BOOK_NAMES.get(r.over_book if r.side_over else r.under_book, '?'),
+                 'edge': round(float(r.edge), 4), 'stake': 1.0, 'result': 'win' if r.win else 'loss', 'points': int(r.shots),
+                 'units': round(float(r.profit), 3)} for r in g.itertuples()]
+        out.append({'season': f'{yr}-{str(yr + 1)[2:]}', 'kind': 'backtest', 'bets': rows,
+                    'note': (f'Backtest against real noon lines: models trained on earlier seasons only, the model-market blend '
+                             f'fitted on earlier seasons\' lines, edge {min_edge:.0%}+, one bet per game, the night\'s top {top}')})
+    live = f'{pd.Timestamp.today().year - (pd.Timestamp.today().month < 8)}'
+    out = [s for s in out if not s['season'].startswith(live)]          # the live season shows the posted bets instead
+    path = Path(__file__).resolve().parent / 'site' / 'seasons_shots.json'
+    path.write_text(json.dumps({'seasons': sorted(out, key=lambda s: s['season'], reverse=True)}))
+    return {s['season']: (len(s['bets']), round(sum(x['units'] for x in s['bets']), 1)) for s in out}
+
+
 if __name__ == '__main__':
-    main()
+    import sys
+    if sys.argv[1:] == ['--site']:
+        print(site_seasons())
+    else:
+        main()

@@ -12,25 +12,40 @@
 <meta name="apple-mobile-web-app-title" content="Noon Line">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <script src="pwa.js" defer></script>
-<title>NHL shots · The Noon Line</title>
+<!-- The NHL shots-on-goal board: the fourth board next to points / rebounds / assists (nhl_daily.py writes its data). -->
+<title>Shots · The Noon Line</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;500;600;700;800&display=swap">
 <link rel="stylesheet" href="common.css">
 <style>
-  /* NHL page: the NBA page's rows and sections, one market (shots on goal) */
-  .paper { display: inline-flex; align-items: center; gap: 8px; width: fit-content; font-size: 12.5px; color: var(--ink-2);
-           border: 1px solid var(--line-2); border-radius: 999px; padding: 3px 11px; }
-  .paper i { width: 7px; height: 7px; border-radius: 50%; background: var(--m-shots); }
+  .mview section { padding-block: 30px; border-top: 1px solid var(--line); display: grid; gap: 16px; min-width: 0; }
+  .mview section:first-of-type { border-top: 0; }
+  .mview h2 { font: 700 20px/1.2 var(--display); letter-spacing: -.01em; margin: 0; }
+  .intro .rule { color: var(--accent); font-weight: 600; }
   .brow .why { font-size: 12.5px; color: var(--muted); margin-top: 4px; max-width: none; }
-  .rec { display: flex; flex-wrap: wrap; gap: 10px 28px; align-items: baseline; }
-  .rec b { font: 700 24px/1.1 var(--display); }
-  .rec span { color: var(--muted); font-size: 13px; }
-  details.lines summary { cursor: pointer; color: var(--ink-2); font-size: 13.5px; }
-  details.lines table { margin-top: 10px; font-size: 13.5px; }
   .tablewrap { overflow-x: auto; }
-  .tablewrap table td, .tablewrap table th { white-space: nowrap; }
+  .tablewrap td, .tablewrap th { white-space: nowrap; }
+  .bt { table-layout: fixed; }
+  .bt th:nth-child(1) { width: 46%; } .bt th:nth-child(3) { width: 24%; }
+  .bt td { padding-block: 10px; vertical-align: top; }
+  .bt .nm { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bt .sub2 { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bt .bk { font-size: 0; gap: 0; }
+  .bt .pxl { display: inline-flex; align-items: center; gap: 8px; }
+  .tag { font: 700 10px/1 var(--body); letter-spacing: .04em; color: var(--bg); background: var(--m-shots); border-radius: 4px; padding: 2px 5px; margin-left: 6px; vertical-align: 2px; }
+  .edgebar { display: inline-block; width: 44px; height: 4px; border-radius: 2px; background: var(--line-2); vertical-align: middle; margin-left: 8px; position: relative; overflow: hidden; }
+  .edgebar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--m-shots); border-radius: 2px; }
+  tr.isbet td { background: rgba(224, 227, 90, .06); }
+  tr.isbet td:first-child { box-shadow: inset 2px 0 0 var(--m-shots); padding-left: 8px; }
+  .dec { font-size: 12.5px; color: var(--muted); }
+  .dec.bet { color: var(--ink); font-weight: 600; }
+  .stats { display: flex; flex-wrap: wrap; gap: 10px 32px; align-items: baseline; }
+  .stats div { display: grid; gap: 2px; }
+  .stats b { font: 700 24px/1.1 var(--display); }
+  .stats span { color: var(--muted); font-size: 12.5px; }
   .how p { margin: 0; color: var(--ink-2); max-width: 66ch; }
+  .sub .paper { margin-left: 6px; font-size: 12px; color: var(--ink-2); border: 1px solid var(--line-2); border-radius: 999px; padding: 2px 10px; white-space: nowrap; }
 </style>
 </head>
 <body>
@@ -38,7 +53,7 @@
   <header class="top">
     <nav class="sitenav" aria-label="Site">
       <a class="brand" href="./">The Noon <span>Line</span></a>
-      <a href="./">Today</a><a href="results.html">Results</a><a href="points.html">Board</a><a href="nhl.html" aria-current="page">NHL</a>
+      <a href="./">Today</a><a href="results.html">Results</a><a href="nhl.html" aria-current="page">Board</a>
     </nav>
     <div class="controls">
       <span class="daynav">
@@ -46,112 +61,119 @@
         <button class="textbtn" id="latest">Latest</button>
         <button class="icon" id="next" aria-label="Next day">›</button>
       </span>
+      <a class="textbtn howlink" href="method.html#nhl">How it works</a>
     </div>
   </header>
 
   <div id="banner"></div>
   <div class="intro">
     <p class="small" id="dateline"></p>
-    <h1 id="title">NHL shots on goal</h1>
-    <p class="sub" id="sub"></p>
-    <span class="paper" id="paper" hidden><i></i>Paper trading: every bet tracked at the noon price, not yet for real money</span>
+    <div class="row"><h1 id="title">Edge board</h1>
+      <nav class="seg mswitch" aria-label="Model"><a href="points.html"><i class="mdot" style="--mc:var(--m-points)"></i>Points</a><a href="rebounds.html"><i class="mdot" style="--mc:var(--m-rebounds)"></i>Rebounds</a><a href="assists.html"><i class="mdot" style="--mc:var(--m-assists)"></i>Assists</a><a href="nhl.html" aria-current="page"><i class="mdot" style="--mc:var(--m-shots)"></i>Shots</a></nav></div>
+    <p class="sub"><span class="rule">NHL shots on goal. Mostly unders.</span> The model's chance blended with the market's, a bet at a 2%+ edge over the best noon price, one per game, the night's top 5, 1 unit each.<span class="paper" id="paper" hidden>Paper trading</span></p>
   </div>
 
-  <div class="blist" id="bets"><div class="brow skel"><i></i><i></i><i></i></div><div class="brow skel"><i></i><i></i><i></i></div></div>
+  <div class="mview">
+    <section>
+      <div class="shead"><h2 id="bets-title">Today's bets</h2><p id="bets-sub"></p></div>
+      <div class="blist" id="bets"><div class="brow skel"><i></i><i></i><i></i></div></div>
+    </section>
 
-  <section class="page-sec" id="lines-sec" hidden>
-    <details class="lines"><summary id="lines-sum">Every line the model looked at</summary>
-      <div class="tablewrap"><table><thead><tr><th>Player</th><th>Side</th><th class="r">Price</th><th class="r">Projection</th><th class="r">Chance</th><th class="r">Needs</th><th class="r">Edge</th></tr></thead>
-      <tbody id="lines"></tbody></table></div></details>
-  </section>
+    <section id="board-sec" hidden>
+      <div class="shead"><h2>Edge board</h2><p id="board-sub">Every line the model projected, best edge first: the model's chance vs what the price needs. Tap a logo to bet.</p></div>
+      <table class="bt"><thead><tr><th>Player</th><th>Best price</th><th class="r">Edge</th></tr></thead><tbody id="board"></tbody></table>
+      <button class="textbtn" type="button" id="board-all" hidden></button>
+    </section>
 
-  <section class="page-sec" id="tonight-sec" hidden>
-    <div class="shead"><h2 id="tonight-h">Tonight's games</h2><p id="tonight-sub"></p></div>
-    <div class="games" id="tonight"></div>
-  </section>
+    <section>
+      <div class="shead"><h2>This season</h2><p id="season-sub">Every NHL bet at the noon price, from Jan 2.</p></div>
+      <div class="stats" id="stats"></div>
+      <div class="chart" id="chart"></div>
+    </section>
 
-  <section class="page-sec">
-    <div class="shead"><h2>Record so far</h2><p id="rec-sub">Every NHL bet at the noon price, 1 unit each.</p></div>
-    <div class="rec" id="rec"></div>
-    <div class="chart" id="chart"></div>
-    <div class="tablewrap"><table><thead><tr><th>Night</th><th>Bet</th><th class="r">Price</th><th class="r">Shots</th><th class="r">Result</th></tr></thead>
-      <tbody id="recent"></tbody></table></div>
-  </section>
+    <section>
+      <div class="shead"><h2>Backtest seasons</h2><p>The same rule on real noon lines. Each season predicted by models that never saw it.</p></div>
+      <div class="tablewrap"><table><thead><tr><th>Season</th><th class="r">Bets</th><th class="r">Record</th><th class="r">Win %</th><th class="r">Units</th><th class="r">Return</th></tr></thead>
+        <tbody id="past"></tbody></table></div>
+      <a class="more" href="results.html" id="more">Every bet, by night, in Results →</a>
+    </section>
 
-  <section class="page-sec how">
-    <h2>How it works</h2>
-    <p>Two models, trained on every NHL game since 2019-20: one projects each skater's ice time tonight (even strength, power play, penalty kill), the next projects his shots from that ice time, his shot rate, his share of his team's shots and the opponent's shots allowed. That projection is blended with the market's own no-vig price, and it's a bet when the blend beats what the best price at DraftKings, FanDuel, BetMGM or Caesars needs by 2% or more. At most one bet per game, the night's top 5.</p>
-    <p>Backtest against real noon lines, 2024-25 to 2026-27 (each season predicted by models that never saw it): about 3.4 bets a night, 56.8% won, +8.9% return. Almost every bet is an under: at noon, books price overs as if they hit 51% of the time, and they hit 48%.</p>
-    <p>A player who doesn't play is a void, as at the books. Results come from the NHL's own stats the next morning.</p>
-  </section>
+    <section class="how">
+      <h2>How it works</h2>
+      <p>Two models, trained on every NHL game since 2019-20. The first projects each skater's ice time tonight (even strength, power play, penalty kill). The second projects his shots from that ice time, his shot rate, his share of his team's shots and the opponent's shots allowed. A shot count is a count, so the chance of each number of shots comes from a Poisson curve on the projection.</p>
+      <p>That chance is blended with the market's own no-vig price (the blend learned on earlier seasons how much to trust each), and it's a bet when the blend beats what the best price at DraftKings, FanDuel, BetMGM or Caesars needs by 2% or more. Almost every bet is an under: at noon, books price overs as if they hit 51% of the time, and they hit 48%.</p>
+      <p>A player who doesn't play is a void, as at the books. Results come from the NHL's own stats the next morning.</p>
+    </section>
+  </div>
 
   <footer>
-    <span>NHL bets post around noon ET on game days. Results update the next morning.</span>
+    <span>Bets post around noon ET on game days. Results update the next morning. <a href="method.html#nhl">How it works</a></span>
     <span>Bet responsibly. Past results don't guarantee future ones.</span>
   </footer>
 </div>
 
 <script src="app.js"></script>
 <script>
-const { $, esc, sgn, odds, cls, cap, longDate, short, weekday, todayET, tipET, getJSON, book, pill, settled, sum } = NL;
-document.documentElement.style.setProperty('--m-shots', '#52c7b8');
+const { $, esc, sgn, pct, odds, cls, cap, longDate, short, todayET, tipET, seasonOf, getJSON, book, pill, settled, sum } = NL;
 let DATA = null, LATEST = null, LATEST_SITE = null, DATES = [], LEDGER = [];
 
 const result = p => LEDGER.find(b => b.date === DATA.date && b.playerId === p.playerId && b.side === p.side && b.line === p.line);
-const pct = v => v == null ? '–' : Math.round(v * 100) + '%';
+const p0 = v => v == null ? '–' : Math.round(v * 100) + '%';
+const vs = p => `${esc(p.team)} ${p.home ? 'vs' : 'at'} ${esc(p.opp)}`;
 
 function betRow(p) {
   const L = result(p), done = L && settled(L.result), tip = tipET(p.commence_time);
   return `<div class="brow">
-    <div><div class="pn">${esc(p.player)}</div><div class="small">${esc(p.team)} ${p.home ? 'vs' : 'at'} ${esc(p.opp)}${tip ? ' · ' + tip : ''}</div></div>
+    <div><div class="pn">${esc(p.player)}</div><div class="small">${vs(p)}${tip ? ' · ' + tip : ''}</div></div>
     <div class="bet"><div class="bl">${cap(p.side)} ${p.line} shots</div>
-      <div class="px"><span class="price">${odds(p.price)}</span>${book(p.book, p.link)}</div>
-      <div class="why">Projection ${p.proj.toFixed(1)} shots · ${pct(p.p)} to hit · price needs ${pct(p.be)}</div></div>
-    <div class="rs">${pill(done ? L.result : null)}${done ? `<span class="small">${L.shots != null ? `${L.shots} shots · ` : ''}<span class="${cls(L.units)}">${NL.money(L.units)}</span></span>` : ''}</div>
+      <div class="px"><span class="price">${odds(p.price)}</span>${book(p.book, p.link, 'nhl')}</div>
+      <div class="why">Projection ${(+p.proj).toFixed(1)} · ${p0(p.p)} to hit · price needs ${p0(p.be)} · edge ${sgn(p.edge * 100)}%</div></div>
+    <div class="rs">${pill(done ? L.result : null)}${done ? `<span class="small">${L.shots != null ? `${L.shots} ${L.shots === 1 ? 'shot' : 'shots'} · ` : ''}<span class="${cls(L.units)}">${NL.money(L.units)}</span></span>` : ''}</div>
   </div>`;
 }
 
 function render() {
-  const today = todayET(), picks = DATA.picks || [];
+  const today = todayET(), picks = (DATA.picks || []).slice().sort((a, b) => b.edge - a.edge);
   $('dateline').textContent = longDate(DATA.date);
   $('banner').innerHTML = DATA.status === 'error' ? `<div class="banner">This day's NHL update failed. ${esc(DATA.message)}</div>` : '';
-  $('title').textContent = DATA.date === today ? "Today's NHL bets" : `NHL bets for ${short(DATA.date)}`;
-  const posted = DATA.updated ? ` Posted ${String(DATA.updated).replace(/^\d{4}-\d{2}-\d{2}\s*/, '')}.` : '';
-  $('sub').textContent = (picks.length ? `${picks.length} shots-on-goal bet${picks.length === 1 ? '' : 's'}.` : 'No bets this day.') + posted +
-    (DATA.date === LATEST && DATA.date < today ? " Today's post around noon ET." : '');
+  $('bets-title').textContent = DATA.date === today ? "Today's bets" : `Bets for ${short(DATA.date)}`;
+  $('bets-sub').textContent = (DATA.updated ? `Posted ${String(DATA.updated).replace(/^\d{4}-\d{2}-\d{2}\s*/, '')}. ` : '') +
+    (DATA.lines?.players ? `${DATA.lines.players} players had lines at noon.` : '');
   $('paper').hidden = !DATA.paper;
-  $('bets').innerHTML = picks.length ? [...picks].sort((a, b) => b.edge - a.edge).map(betRow).join('')
-    : `<div class="brow nobet">${esc(DATA.message || 'No bets.')}</div>`;
-
-  const B = (DATA.board || []).filter(r => !picks.some(p => p.playerId === r.playerId));
-  $('lines-sec').hidden = !B.length;
-  $('lines-sum').textContent = `The other lines the model looked at (${B.length} best)`;
-  $('lines').innerHTML = B.map(r => `<tr><td class="name">${esc(r.player)} <span class="small">${esc(r.team)}</span></td>
-    <td>${cap(r.side)} ${r.line}</td><td class="r">${odds(r.price)} <span class="small">${esc(r.book)}</span></td><td class="r">${r.proj.toFixed(1)}</td>
-    <td class="r">${pct(r.p)}</td><td class="r">${pct(r.be)}</td><td class="r ${cls(r.edge * 20)}">${sgn(r.edge * 100)}%</td></tr>`).join('');
-
-  const T = DATA.date === LATEST && DATA.date < today && LATEST_SITE?.tonight?.date === today ? LATEST_SITE.tonight : null;
-  const G = T ? T.games : DATA.date === today ? (DATA.games || []) : [];
-  $('tonight-sec').hidden = !G.length;
-  $('tonight-h').textContent = T ? "Tonight's games" : `${G.length} game${G.length === 1 ? '' : 's'} today`;
-  $('tonight-sub').textContent = T ? 'Bets post around noon ET.' : '';
-  $('tonight').innerHTML = G.map(g => `<div class="game"><span>${esc(g.away)} at ${esc(g.home)}</span><span>${esc(g.tip || '')}</span></div>`).join('');
-
+  $('bets').innerHTML = picks.length ? picks.map(betRow).join('') : `<div class="brow nobet">${esc(DATA.message || 'No bets.')}</div>`;
+  const B = DATA.board || [];
+  $('board-sec').hidden = !B.length;
+  const SHOW = 25, all = $('board-all').dataset.open === '1';
+  $('board').innerHTML = B.slice(0, all ? B.length : SHOW).map(r => {
+    const isBet = picks.some(p => p.playerId === r.playerId && p.line === r.line && p.side === r.side);
+    return `<tr class="${isBet ? 'isbet' : ''}"><td><div class="nm">${esc(r.player)}${isBet ? '<span class="tag">BET</span>' : ''}</div>
+        <span class="sub2">${vs(r)} · proj ${(+r.proj).toFixed(1)}</span></td>
+      <td><span class="pxl">${cap(r.side)} ${r.line} ${book(r.book, r.link, 'nhl')}</span><span class="sub2">${odds(r.price)} ${esc(r.book)}</span></td>
+      <td class="r"><span class="${r.edge >= 0.02 ? 'pos' : r.edge < 0 ? 'neg' : ''}">${sgn(r.edge * 100)}%</span>
+        <span class="sub2">${p0(r.p)} vs ${p0(r.be)}</span></td></tr>`;
+  }).join('');
+  $('board-all').hidden = B.length <= SHOW;
+  $('board-all').textContent = all ? 'Show the top 25' : `Show all ${B.length} lines`;
+  $('board-all').onclick = () => { $('board-all').dataset.open = all ? '' : '1'; render(); };
   const i = DATES.indexOf(DATA.date);
   $('prev').disabled = i <= 0; $('next').disabled = i < 0 || i >= DATES.length - 1; $('latest').disabled = DATA.date === LATEST;
 }
 
-function renderRecord() {
-  const t = sum(LEDGER);
-  $('rec').innerHTML = t.n
-    ? `<b>${t.wins}–${t.losses}</b><b class="${cls(t.units)}">${NL.money(t.units, 1)}</b><span>${sgn(t.roi * 100)}% return on ${t.n} bet${t.n === 1 ? '' : 's'}</span>`
-    : '<span>No settled NHL bets yet: the record starts with the first night.</span>';
-  NL.drawChart(LEDGER, $('chart'));
-  const R = LEDGER.filter(b => settled(b.result)).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 40);
-  $('recent').innerHTML = R.map(b => `<tr><td>${short(b.date)}</td><td><span class="name">${esc(b.player)}</span> <span class="small">${cap(b.side)} ${b.line}</span></td>
-    <td class="r">${odds(b.price)} <span class="small">${esc(b.book)}</span></td><td class="r">${b.shots ?? '–'}</td>
-    <td class="r">${pill(b.result)} <span class="${cls(b.units)}">${NL.money(b.units)}</span></td></tr>`).join('') ||
-    '<tr><td colspan="5" class="small">Settled bets show here.</td></tr>';
+function renderSeason() {
+  const live = seasonOf(LATEST || todayET()), L = LEDGER.filter(b => seasonOf(b.date) === live), t = sum(L);
+  $('stats').innerHTML = t.n
+    ? `<div><b>${t.wins}–${t.losses}</b><span>record</span></div><div><b class="${cls(t.units)}">${NL.money(t.units, 1)}</b><span>${NL.dollars() ? 'profit' : 'units'}</span></div><div><b>${sgn(t.roi * 100)}%</b><span>return per unit</span></div>`
+    : '<div><span>No settled NHL bets yet: the record starts with the first night.</span></div>';
+  NL.drawChart(L, $('chart'));
+}
+
+async function renderPast() {
+  const S = (await getJSON('seasons_shots.json').catch(() => ({ seasons: [] }))).seasons || [];
+  $('past').innerHTML = S.map(s => { const t = sum(s.bets);
+    return `<tr><td>${esc(s.season)}</td><td class="r">${t.n}</td><td class="r">${t.wins}–${t.losses}</td><td class="r">${pct(t.wins / Math.max(t.n, 1))}</td>
+      <td class="r ${cls(t.units)}">${NL.money(t.units, 1)}</td><td class="r">${sgn(t.roi * 100)}%</td></tr>`; }).join('') ||
+    '<tr><td colspan="6" class="small">No backtest seasons.</td></tr>';
+  $('more').onclick = () => NL.store.set('bb-filter', 'shots');
 }
 
 async function show(date) {
@@ -163,11 +185,12 @@ async function show(date) {
 }
 
 (async () => {
+  renderPast();
   try { DATES = await getJSON('nhl_history/index.json'); } catch (e) { DATES = []; }
   try { LATEST_SITE = await getJSON('nhl.json'); LATEST = LATEST_SITE.date; }
-  catch (e) { $('bets').innerHTML = '<div class="brow nobet">The first NHL bets post at noon ET on the next game day.</div>'; return; }
+  catch (e) { $('bets').innerHTML = '<div class="brow nobet">The first NHL bets post at noon ET on the next game day.</div>'; renderSeason(); return; }
   LEDGER = LATEST_SITE.record?.ledger || [];
-  renderRecord();
+  renderSeason();
   await show(location.hash.slice(1) || null);
   $('prev').onclick = () => show(DATES[DATES.indexOf(DATA.date) - 1]);
   $('next').onclick = () => show(DATES[DATES.indexOf(DATA.date) + 1]);

@@ -1,7 +1,7 @@
 // The Today page's app extras, loaded after its inline script (it uses that script's DATA, LATEST, DATES, show(), result(),
 // liveKey(), LIVE_STATE): tap a bet for its detail sheet, swipe left / right to change day, and the share card.
 (() => {
-  const { $, esc, sgn, pct, odds, cls, cap, short, tipET, MODEL, marketOf, settled, book } = NL;
+  const { $, esc, sgn, pct, odds, cls, cap, short, tipET, MODEL, SPORT, marketOf, settled, book } = NL;
   const pickFor = key => (DATA?.picks || []).find(p => liveKey(p) === key);
 
   /* ---------- sheets (the add-to-slip sheet's look; one open at a time) ---------- */
@@ -48,12 +48,28 @@
     </svg><figcaption>Shaded: the ${cap(p.side).toLowerCase()}, ${pct(p.p, 0)} by the model.</figcaption></figure>`;
   }
 
+  // NHL shots: a count, so the chance of each number of shots (Poisson on the projection), the bet's side filled
+  function countBars(p, unit) {
+    const mu = +p.proj;
+    if (!isFinite(mu) || mu <= 0) return '';
+    const top = Math.max(Math.ceil(mu + 3 * Math.sqrt(mu)), Math.ceil(+p.line) + 2, 5);
+    let f = Math.exp(-mu); const P = [];
+    for (let k = 0; k <= top; k++) { P.push(f); f *= mu / (k + 1); }
+    const over = p.side === 'OVER', big = Math.max(...P), H = 90;
+    const bars = P.map((q, k) => { const mine = over ? k > p.line : k < p.line;
+      return `<span class="bar${mine ? ' hit' : ''}" title="${k} ${unit}: ${(q * 100).toFixed(0)}%"><i style="height:${Math.max(2, q / big * H).toFixed(0)}px"></i><b>${(q * 100).toFixed(0)}%</b><em>${k}${k === top ? '+' : ''}</em></span>`; }).join('');
+    const lineX = ((Math.floor(+p.line) + 1) / (top + 1) * 100).toFixed(1);
+    return `<div class="bs-sec"><h4>Chance of each shot count <span>projection ${mu.toFixed(1)}; filled: the ${cap(p.side).toLowerCase()}</span></h4>
+      <div class="bs-bars" style="--h:${H}px">${bars}</div>
+      <p class="small">The line, ${p.line}, falls between ${Math.floor(+p.line)} and ${Math.floor(+p.line) + 1}. The bet's chance after the market blend: ${pct(p.p)}.</p></div>`;
+  }
+
   function lastTen(p, unit) {
     const R = (p.recent || []).slice(-10);
     if (!R.length) return '';
     const over = p.side === 'OVER', top = Math.max(+p.line + 1, ...R.map(r => r.v)), hit = r => over ? r.v > p.line : r.v < p.line;
     const n = R.filter(hit).length, H = 92, lineY = H - (p.line / top) * H;
-    const bars = R.map(r => `<span class="bar${hit(r) ? ' hit' : ''}" title="${esc(r.d)}: ${r.v} ${unit} in ${r.min} min"><i style="height:${Math.max(3, r.v / top * H).toFixed(0)}px"></i><b>${r.v}</b><em>${esc(r.d.split(' ')[1] || r.d)}</em></span>`).join('');
+    const bars = R.map(r => `<span class="bar${hit(r) ? ' hit' : ''}" title="${esc(r.d)}: ${r.v} ${unit} in ${r.min} min${p.sport === 'nhl' ? ' on ice' : ''}"><i style="height:${Math.max(3, r.v / top * H).toFixed(0)}px"></i><b>${r.v}</b><em>${esc(r.d.split(' ')[1] || r.d)}</em></span>`).join('');
     return `<div class="bs-sec"><h4>Last ${R.length} games <span>${cap(p.side)} ${p.line} would have hit ${n} of ${R.length}</span></h4>
       <div class="bs-bars" style="--h:${H}px"><s style="top:${lineY.toFixed(0)}px"></s>${bars}</div></div>`;
   }
@@ -75,7 +91,7 @@
     const B = (p.books || []).slice().sort((a, b) => b.edge - a.edge);
     if (!B.length) return '';
     return `<div class="bs-sec"><h4>Every book <span>same side</span></h4>${B.map(b => `<div class="bsbook${b.book === p.book ? ' ours' : ''}">
-      <span class="bk2">${book(b.book, b.link)}</span><span>${b.line}</span><span class="pr">${odds(b.price)}</span>
+      <span class="bk2">${book(b.book, b.link, p.sport)}</span><span>${b.line}</span><span class="pr">${odds(b.price)}</span>
       <span class="${b.edge >= 0.02 ? 'pos' : 'muted'}">${sgn(b.edge * 100)}%</span></div>`).join('')}</div>`;
   }
 
@@ -100,15 +116,15 @@
     const M = MODEL[marketOf(p)], unit = M.unit, R = result(p), live = LIVE_STATE[liveKey(p)];
     const be = p.be ?? (p.price > 0 ? 100 / (p.price + 100) : -p.price / (-p.price + 100)), edge = p.p != null ? p.p - be : p.edge;
     const floorBe = p.p != null ? p.p - 0.02 : null, floor = floorBe > 0 && floorBe < 1 ? american(floorBe) : null;
-    const status = settled(R?.result) ? `${NL.pill(R.result)}${R.points != null ? ` <span class="small">${R.points} ${unit} · <span class="${cls(R.units)}">${NL.money(R.units)}</span></span>` : ''}`
+    const status = settled(R?.result) ? `${NL.pill(R.result)}${R.points != null ? ` <span class="small">${R.points} ${NL.unitFor(M.m, R.points)} · <span class="${cls(R.units)}">${NL.money(R.units)}</span></span>` : ''}`
       : live && live.v != null ? `<span class="small"><b>${live.v}</b> ${unit} · ${esc(live.min || '')} min · ${esc(live.detail || '')}</span>` : '';
     const tip = tipET(p.commence_time);
     return `<h3 id="bs-title">${esc(p.player)} <button class="textbtn" type="button" data-close>Done</button></h3>
-      <p class="small bs-meta">${esc(p.team)} vs ${esc(p.opp || p.opponent)}${tip ? ' · ' + tip : ''} · ${M.name} model</p>
+      <p class="small bs-meta">${esc(p.team)} ${M.sport === 'nhl' && !p.home ? 'at' : 'vs'} ${esc(p.opp || p.opponent)}${tip ? ' · ' + tip : ''} · ${SPORT[M.sport].name} ${M.long.toLowerCase()} model</p>
       <div class="bs-bet"><span class="bl">${cap(p.side)} ${p.line} ${unit}${p.stake && p.stake !== 1 ? ` · ${p.stake}u` : ''}</span>
-        <span class="px"><b>${odds(p.price)}</b> ${book(p.book, p.link)}</span>${status ? `<span class="st">${status}</span>` : ''}</div>
+        <span class="px"><b>${odds(p.price)}</b> ${book(p.book, p.link, M.sport)}</span>${status ? `<span class="st">${status}</span>` : ''}</div>
       ${chanceLine(p, live)}
-      ${curve(p, unit)}
+      ${M.sport === 'nhl' ? countBars(p, unit) : curve(p, unit)}
       <div class="bs-figs">
         ${p.p != null ? `<div><b>${pct(p.p)}</b><span>model's chance</span></div>` : ''}
         <div><b>${pct(be)}</b><span>price needs</span></div>
@@ -117,7 +133,9 @@
       ${floor != null && !settled(R?.result) ? `<p class="bs-floor">Still a bet down to <b>${amStr(floor)}</b> at ${p.line} (the 2% minimum edge).</p>` : ''}
       ${lastTen(p, unit)}
       <div class="bs-sec"><h4>Averages</h4><div class="bs-avg">
-        <div><b>${p.proj ?? '–'}</b><span>projection</span></div><div><b>${p.season ?? '–'}</b><span>season</span></div><div><b>${p.last5 ?? '–'}</b><span>last 5</span></div></div></div>
+        <div><b>${p.proj != null ? (+p.proj).toFixed(1) : '–'}</b><span>projection</span></div><div><b>${p.season ?? '–'}</b><span>season</span></div>
+        ${p.last10 != null ? `<div><b>${p.last10}</b><span>last 10</span></div>` : `<div><b>${p.last5 ?? '–'}</b><span>last 5</span></div>`}
+        ${p.toi != null ? `<div><b>${p.toi}</b><span>ice time (min)</span></div>` : ''}</div></div>
       ${drivers(p, unit)}
       ${books(p)}
       ${p.why ? `<p class="small bs-why">${esc(p.why)}</p>` : ''}`;
@@ -221,7 +239,7 @@
       c.fillStyle = col; c.textAlign = 'center'; c.fillText(label, px + pw / 2, py + ph / 2 + 11 * k);
       if (st.v != null) {
         c.font = `500 ${Math.round(26 * k)}px ${F}`; c.fillStyle = C.muted; c.textAlign = 'right';
-        c.fillText(`${st.v} ${M.unit}${st.u != null ? ` · ${NL.money(st.u)}` : ''}`, W - 72, py + ph + 34 * k);
+        c.fillText(`${st.v} ${NL.unitFor(M.m, st.v)}${st.u != null ? ` · ${NL.money(st.u)}` : ''}`, W - 72, py + ph + 34 * k);
       }
       c.textAlign = 'left';
     });
@@ -315,7 +333,7 @@
           <h2>${esc(p.player)}</h2><p class="rbet">${cap(p.side)} ${p.line} ${M.unit} <span>${odds(p.price)}${lg ? ` <img src="img/${lg}.png" alt="">` : ''} ${esc(p.book)}</span></p>
           <div class="rres ${won ? 'pos' : L.result === 'loss' ? 'neg' : ''}">${NL.RES[L.result] || ''}</div>
           ${v != null ? `<div class="rbar ${won ? 'win' : 'loss'}"><i style="width:${fill.toFixed(1)}%"></i><s style="left:${mark.toFixed(1)}%"></s></div>
-          <p class="rstat"><b>${v}</b> ${M.unit} · needed ${over ? `${Math.floor(p.line) + 1}+` : `${Math.floor(p.line)} or fewer`}</p>` : ''}
+          <p class="rstat"><b>${v}</b> ${NL.unitFor(M.m, v)} · needed ${over ? `${Math.floor(p.line) + 1}+` : `${Math.floor(p.line)} or fewer`}</p>` : ''}
           <div class="rmoney ${cls(L.units || 0)}">${NL.money(L.units || 0)}</div>` };
       }),
       { cls: S.t.units >= 0 ? 'up' : 'down', html: `<p class="rk">${esc(S.season)} season</p><h2>Season so far</h2>

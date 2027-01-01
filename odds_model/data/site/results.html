@@ -23,7 +23,7 @@
   <header class="top">
     <nav class="sitenav" aria-label="Site">
       <a class="brand" href="./">The Noon <span>Line</span></a>
-      <a href="./">Today</a><a href="results.html" aria-current="page">Results</a><a href="points.html" id="board-link">Board</a><a href="nhl.html">NHL</a>
+      <a href="./">Today</a><a href="results.html" aria-current="page">Results</a><a href="points.html" id="board-link">Board</a>
     </nav>
     <div class="controls"><a class="textbtn howlink" href="method.html">How it works</a></div>
   </header>
@@ -31,11 +31,11 @@
   <div id="banner"></div>
   <div class="intro">
     <h1>Results</h1>
-    <p class="sub">Every bet, wins and losses, at the noon price. Past seasons are backtests: each model trained only on earlier seasons, same rules as the live site.</p>
+    <p class="sub">Every bet, NBA and NHL, wins and losses, at the noon price. Past seasons are backtests: each model trained only on earlier seasons, same rules as the live site.</p>
   </div>
 
   <div class="toolbar">
-    <div class="seg filter" id="filter" role="group" aria-label="Model"></div>
+    <div class="seg filter" id="filter" role="group" aria-label="League"></div>
     <div class="seg" id="seasons" role="group" aria-label="Season"></div>
   </div>
 
@@ -77,16 +77,15 @@
 
 <script src="app.js"></script>
 <script>
-const { $, esc, sgn, pct, odds, cls, cap, short, monthName, todayET, seasonOf, store, getJSON, MODELS, MODEL, marketOf,
-        settled, getFilter, filterSeg, sum, unitsCI, drawChart, pill, mchip } = NL;
+const { $, esc, sgn, pct, odds, cls, cap, short, monthName, todayET, seasonOf, store, getJSON, MODELS, MODEL, SPORT, marketOf,
+        sportOf, settled, getFilter, inFilter, filterModels, filterLabel, filterSeg, sum, unitsCI, drawChart, pill, mchip } = NL;
 let LIVE_SEASON = null, LIVE = [], PAST = {}, SEASONS = [], SEASON = null, CORRECTED = false;
 
-const betsFor = (f, season) => {
-  const of = m => season === LIVE_SEASON ? LIVE.filter(b => marketOf(b) === m) : (PAST[m]?.[season]?.bets || []);
-  return (f === 'all' ? MODELS.flatMap(M => of(M.m)) : of(f)).slice().sort((a, b) => a.date.localeCompare(b.date));
-};
+const betsFor = (f, season) => (season === LIVE_SEASON ? LIVE.filter(b => inFilter(b, f))
+  : filterModels(f).flatMap(M => (PAST[M.m]?.[season]?.bets || []).map(b => ({ ...b, market: b.market || M.m }))))
+  .slice().sort((a, b) => a.date.localeCompare(b.date));
 const isLive = s => s === LIVE_SEASON;
-const label = f => f === 'all' ? 'All models' : MODEL[f].name;
+const label = filterLabel;
 
 function renderSeasons() {
   $('seasons').innerHTML = SEASONS.map(s => `<button type="button" data-s="${s}" aria-pressed="${s === SEASON}">${s}${isLive(s) ? ' · live' : ''}</button>`).join('');
@@ -97,8 +96,8 @@ function renderSelected() {
   const f = getFilter(), B = betsFor(f, SEASON), t = sum(B), ci = isLive(SEASON) ? null : unitsCI(B);
   $('sel-title').textContent = `${label(f)} · ${SEASON}${isLive(SEASON) ? '' : ' backtest'}`;
   $('sel-note').textContent = isLive(SEASON)
-    ? `The bets the site posted this season${CORRECTED && f !== 'points' ? ', with Nov 7 and 8 as re-made after a model fix' : ''}.`
-    : (f === 'all' ? 'All three models\' backtests together.' : (PAST[f]?.[SEASON]?.note || '').split('. Retrained')[0] + '.');
+    ? `The bets the site posted this season${CORRECTED && !['points', 'nhl', 'shots'].includes(f) ? ', with NBA Nov 7 and 8 as re-made after a model fix' : ''}${['all', 'nhl', 'shots'].includes(f) ? '. NHL bets from Jan 2' : ''}.`
+    : (MODEL[f] ? (PAST[f]?.[SEASON]?.note || 'No backtest for this season').split('. Retrained')[0] + '.' : `The ${f === 'all' ? '' : SPORT[f].name + ' '}models' backtests together.`);
   const figs = t.n ? [[NL.money(t.units, 1), NL.dollars() ? 'profit' : 'units', cls(t.units)], [`${t.wins}–${t.losses}`, 'record'], [pct(t.wins / t.n), 'win rate'],
                       [`${sgn(t.roi * 100)}%`, 'return per unit risked'], ...(ci ? [[`± ${Math.round(ci.pm)}u`, '95% range']] : [])]
                    : [['–', 'no settled bets yet']];
@@ -108,9 +107,12 @@ function renderSelected() {
 
 function renderTable() {
   $('ms-note').textContent = `${NL.dollars() ? 'Profit in dollars' : 'Units'}, with the record underneath. Tap a cell to show it.`;
-  const f = getFilter(), rows = [...MODELS.map(M => M.m), 'all'];
+  const f = getFilter(), one = s => MODELS.filter(M => M.sport === s).length > 1;       // a league's total row once it has 2+ models
+  const rows = [...MODELS.map(M => M.m), ...NL.SPORTS.map(S => S.s).filter(one), 'all'];
   $('ms-head').innerHTML = `<tr><th>Model</th>${SEASONS.map(s => `<th class="r">${s}<span class="small" style="display:block;font-weight:400">${isLive(s) ? 'live' : 'backtest'}</span></th>`).join('')}</tr>`;
-  $('ms-body').innerHTML = rows.map(m => `<tr><td><span class="rowname"><i class="mdot" style="--mc:var(--m-${m})"></i>${label(m)}</span></td>${SEASONS.map(s => {
+  const rowName = m => MODEL[m] ? `<i class="mdot" style="--mc:var(--m-${m})"></i>${MODEL[m].name} <span class="lg">${SPORT[MODEL[m].sport].name}</span>`
+                                  : `<i class="mdot" style="--mc:var(--m-all)"></i>${m === 'all' ? 'All bets' : `All ${SPORT[m].name}`}`;
+  $('ms-body').innerHTML = rows.map(m => `<tr${m === 'nba' ? ' class="tsep"' : ''}><td><span class="rowname">${rowName(m)}</span></td>${SEASONS.map(s => {
     const B = betsFor(m, s), t = sum(B), ci = isLive(s) ? null : unitsCI(B);
     return `<td class="r cell${m === f && s === SEASON ? ' sel' : ''}" data-m="${m}" data-s="${s}" title="Show ${label(m)} ${s}">
       ${t.n ? `<span class="u ${cls(t.units)}">${NL.money(t.units, 1)}</span><span class="k">${t.wins}–${t.losses}${ci ? ` · ±${Math.round(ci.pm)}` : ''}</span>` : '<span class="muted">–</span>'}</td>`;
@@ -124,10 +126,10 @@ function renderTable() {
 const unitOf = b => MODEL[marketOf(b)].unit;
 const playRow = (b, f) => `<div class="brow">
   <div><div class="pn">${esc(b.player)}${b.corrected ? ' <span class="small">· re-made</span>' : ''}</div>
-    <div class="small">${f === 'all' ? mchip(marketOf(b)) + ' · ' : ''}${esc(b.team)} vs ${esc(b.opp ?? b.opponent)}</div></div>
+    <div class="small">${!MODEL[f] ? mchip(marketOf(b)) + ' · ' : ''}${esc(b.team)} ${sportOf(b) === 'nhl' && b.home === false ? 'at' : 'vs'} ${esc(b.opp ?? b.opponent)}</div></div>
   <div class="bet"><div class="bl">${cap(b.side)} ${b.line} ${unitOf(b)}${b.stake && b.stake !== 1 ? ` <span class="stake">· ${b.stake}u</span>` : ''}</div>
     <div class="px"><span class="price">${odds(b.price)}</span><span>${esc(b.book)}</span></div></div>
-  <div class="rs">${pill(b.result)}${settled(b.result) ? `<span class="small">${b.points != null ? `${b.points} ${unitOf(b)} · ` : ''}<span class="${cls(b.units)}">${NL.money(b.units)}</span></span>` : ''}</div></div>`;
+  <div class="rs">${pill(b.result)}${settled(b.result) ? `<span class="small">${b.points != null ? `${b.points} ${NL.unitFor(marketOf(b), b.points)} · ` : ''}<span class="${cls(b.units)}">${NL.money(b.units)}</span></span>` : ''}</div></div>`;
 
 /* the calendar: one square per night, tinted by its units (green up, red down, stronger with size) */
 let CAL_MONTH = null, CAL_DAYS = {};
@@ -213,14 +215,14 @@ function renderPlays() {
 
 function renderAll() {
   renderSeasons(); renderSelected(); renderCal(); renderTable(); renderPlays();
-  const f = getFilter(); $('board-link').href = f === 'all' ? 'points.html' : MODEL[f].page;
+  const f = getFilter(); $('board-link').href = f === 'all' || f === 'nba' ? 'points.html' : f === 'nhl' ? 'nhl.html' : MODEL[f].page;
 }
 
 (async () => {
-  let site = null;
-  try { site = await getJSON('picks.json'); } catch (e) { $('banner').innerHTML = `<div class="banner">Couldn't load this season's bets.</div>`; }
-  LIVE_SEASON = seasonOf(site?.date || todayET());
-  LIVE = (site?.record?.site_ledger || site?.record?.ledger || []).filter(b => seasonOf(b.date) === LIVE_SEASON);
+  let L = null;
+  try { L = await NL.loadLeagues(); } catch (e) { $('banner').innerHTML = `<div class="banner">Couldn't load this season's bets.</div>`; }
+  LIVE_SEASON = seasonOf(L?.latest || todayET());
+  LIVE = (L?.siteLedger || []).filter(b => seasonOf(b.date) === LIVE_SEASON);    // both leagues' posted bets
   CORRECTED = LIVE.some(b => b.corrected);
   const past = await Promise.all(MODELS.map(M => getJSON(M.file).then(d => d.seasons).catch(() => [])));
   MODELS.forEach((M, i) => PAST[M.m] = Object.fromEntries(past[i].map(s => [s.season, s])));

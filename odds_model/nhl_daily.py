@@ -182,7 +182,7 @@ def lines(day):
                                      'book': b['key'], 'price': o['price'], 'link': o.get('link') or m.get('link') or b.get('link')})
     x = pd.DataFrame(rows)
     if x.empty:
-        return x
+        return x, x
     g = ['date', 'event', 'commence_time', 't1', 't2', 'player', 'line']
     out = []
     for k, grp in x.groupby(g):
@@ -195,7 +195,7 @@ def lines(day):
         out.append({**dict(zip(g, k)), 'over_price': int(bo.price), 'over_book': bo.book, 'over_link': bo.link,
                     'under_price': int(bu.price), 'under_book': bu.book, 'under_link': bu.link,
                     'p_mkt': float(np.mean(io / (io + iu))) if len(pair) else np.nan, 'books': int(grp.book.nunique())})
-    return pd.DataFrame(out)
+    return pd.DataFrame(out), x                      # x: every book's price, for the bet's detail sheet
 
 
 # ---------------------------------------------------------------- the bets
@@ -221,13 +221,28 @@ def row(r):
     price = int(r.over_price if over else r.under_price)
     book = r.over_book if over else r.under_book
     return {'player': r.skaterFullName, 'playerId': int(r.playerId), 'gameId': int(r.gameId), 'team': r.teamAbbrev,
-            'opp': r.opponentTeamAbbrev, 'home': r.homeRoad == 'H', 'commence_time': r.commence_time, 'side': r.side,
+            'opp': r.opponentTeamAbbrev, 'home': bool(r.homeRoad == 'H'), 'commence_time': r.commence_time, 'side': r.side,
             'line': float(r.line), 'price': price, 'book': BOOK_NAMES.get(book, book),
             'link': NB_link(r.over_link if over else r.under_link), 'p': round(float(r.p_over if over else 1 - r.p_over), 4),
             'be': round(float(american_to_prob(price)), 4), 'edge': round(float(r.edge), 4), 'proj': round(float(r.mu), 2),
-            'toi': round(float(r.toi_hat), 1), 'season': round(float(r.sog_s), 2) if pd.notna(r.sog_s) else None,
-            'last10': round(float(r.sog_10), 2) if pd.notna(r.sog_10) else None,
+            'toi': round(float(r.toi_hat), 1), 'season': round(float(r.sog_s), 1) if pd.notna(r.sog_s) else None,
+            'last10': round(float(r.sog_10), 1) if pd.notna(r.sog_10) else None,
             'mkt': round(float(r.p_mkt if over else 1 - r.p_mkt), 4), 'stake': 1.0}
+
+
+def detail(b, r, raw, h, day):
+    """What the app's bet sheet shows: every book's price for the side, the last 10 games, last 5 average."""
+    over = b['side'] == 'OVER'
+    mine = raw[(raw.event == r.event) & (raw.player == r.player) & (raw.over == over)]
+    b['books'] = sorted(({'book': BOOK_NAMES.get(x.book, x.book), 'line': float(x.line), 'price': int(x.price),
+                          'link': NB_link(x.link), 'edge': round(b['p'] - float(american_to_prob(x.price)), 4) if x.line == b['line'] else None}
+                         for x in mine.itertuples()), key=lambda z: -999 if z['edge'] is None else -z['edge'])
+    g = h[(h.playerId == b['playerId']) & (h.timeOnIce > 0) & (h.gameDate.astype(str) < str(day)) &
+          (h.season == b['gameId'] // 1_000_000)].sort_values('gameDate').tail(10)
+    b['recent'] = [{'d': pd.Timestamp(x.gameDate).strftime('%b %-d'), 'v': int(x.shots), 'min': int(round(x.timeOnIce / 60))}
+                   for x in g.itertuples()]
+    b['last5'] = round(float(g.shots.tail(5).mean()), 1) if len(g) else None
+    return b
 
 
 def NB_link(v):
@@ -289,11 +304,12 @@ def run_picks(day, dry=False, force=False):
         return f'{day}: no NHL games'
     proj = project(day, games)
     msgs.append(noon_odds(day) if not dry or api_key() else 'odds: skipped')
-    L = lines(day)
+    L, raw = lines(day)
     _, _, blend = load_models()
     m = score(L, proj, blend) if len(L) and len(proj) else pd.DataFrame()
-    picks = [row(r) for r in choose(m).itertuples()] if len(m) else []
-    board = [row(r) for r in m.head(30).itertuples()] if len(m) else []
+    h = history()
+    picks = [detail(row(r), r, raw, h, day) for r in choose(m).itertuples()] if len(m) else []
+    board = [row(r) for r in m.itertuples()] if len(m) else []          # every line the model projected, best edge first
     payload = {'date': str(day), 'updated': stamp.strftime('%Y-%m-%d %-I:%M %p'), 'status': 'ok', 'paper': PAPER,
                'picks': picks, 'board': board, 'games': game_list(games),
                'lines': {'players': int(L.player.nunique()) if len(L) else 0, 'matched': int(len(m))},

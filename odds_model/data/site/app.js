@@ -1,5 +1,6 @@
-// Shared by the Today (index.html) and Results (results.html) pages: formatting, sportsbook links, the model filter,
-// season math and the running-units chart. The Board pages (points.html, rebounds/assists from market.html) keep their own.
+// Shared by the Today (index.html), Results (results.html) and NHL board (nhl.html) pages: formatting, sportsbook links,
+// the models of both leagues and the filter, the merged NBA + NHL day, season math and the running-units chart.
+// The NBA Board pages (points.html, rebounds/assists from market.html) keep their own.
 (function (root) {
   const $ = id => document.getElementById(id);
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -27,26 +28,74 @@
   };
   async function getJSON(p) { const r = await fetch(p, { cache: 'no-store' }); if (!r.ok) throw new Error(p + ' ' + r.status); return r.json(); }
 
-  const MODELS = [{ m: 'points', name: 'Points', unit: 'pts', page: 'points.html', file: 'seasons.json', note: 'Both sides' },
-                  { m: 'rebounds', name: 'Rebounds', unit: 'reb', page: 'rebounds.html', file: 'seasons_rebounds.json', note: 'Unders only' },
-                  { m: 'assists', name: 'Assists', unit: 'ast', page: 'assists.html', file: 'seasons_assists.json', note: 'Both sides' }];
+  // Every model, NBA and NHL. sport: which league; long: the market's full name; stat: ESPN's box-score key (live)
+  const MODELS = [{ m: 'points', sport: 'nba', name: 'Points', long: 'Points', unit: 'pts', stat: 'points', page: 'points.html', file: 'seasons.json', note: 'Both sides' },
+                  { m: 'rebounds', sport: 'nba', name: 'Rebounds', long: 'Rebounds', unit: 'reb', stat: 'rebounds', page: 'rebounds.html', file: 'seasons_rebounds.json', note: 'Unders only' },
+                  { m: 'assists', sport: 'nba', name: 'Assists', long: 'Assists', unit: 'ast', stat: 'assists', page: 'assists.html', file: 'seasons_assists.json', note: 'Both sides' },
+                  { m: 'shots', sport: 'nhl', name: 'Shots', long: 'Shots on goal', unit: 'shots', stat: 'shotsTotal', page: 'nhl.html', file: 'seasons_shots.json', note: 'Mostly unders' }];
   const MODEL = Object.fromEntries(MODELS.map(M => [M.m, M]));
+  const unitFor = (m, v) => MODEL[m].unit === 'shots' && +v === 1 ? 'shot' : MODEL[m].unit;
+  const SPORTS = [{ s: 'nba', name: 'NBA' }, { s: 'nhl', name: 'NHL' }];
+  const SPORT = Object.fromEntries(SPORTS.map(S => [S.s, S]));
   const marketOf = b => b.market || 'points';                      // bets from before markets existed are points
+  const sportOf = b => MODEL[marketOf(b)]?.sport || 'nba';
   const settled = r => ['win', 'loss', 'void', 'push'].includes(r);
   const RES = { win: 'Won', loss: 'Lost', void: 'Void', push: 'Push' };
 
-  // the model filter (All / Points / Rebounds / Assists), remembered across the Today and Results pages
-  const getFilter = () => { const f = store.get('bb-filter'); return f && (f === 'all' || MODEL[f]) ? f : 'all'; };
+  // the filter, remembered across the Today and Results pages: all, a league (nba / nhl), or one model
+  const validFilter = f => f === 'all' || !!SPORT[f] || !!MODEL[f];
+  const getFilter = () => { const f = store.get('bb-filter'); return f && validFilter(f) ? f : 'all'; };
+  const inFilter = (b, f = getFilter()) => f === 'all' || sportOf(b) === f || marketOf(b) === f;
+  const filterModels = (f = getFilter()) => MODELS.filter(M => f === 'all' || M.sport === f || M.m === f);
+  const filterLabel = f => f === 'all' ? 'All bets' : SPORT[f] ? SPORT[f].name : `${SPORT[MODEL[f].sport].name} ${MODEL[f].name}`;
+  // All · NBA · NHL, and when one model is chosen (a Results cell, a group header) that model too, with ✕ back to its league
   function filterSeg(box, onChange) {
-    const cur = getFilter();
-    box.innerHTML = [['all', 'All'], ...MODELS.map(M => [M.m, M.name])].map(([k, t]) =>
-      `<button type="button" data-f="${k}" aria-pressed="${k === cur}">${k !== 'all' ? `<i class="mdot" style="--mc:var(--m-${k})"></i>` : ''}${t}</button>`).join('');
-    box.querySelectorAll('button').forEach(b => b.onclick = () => {
-      store.set('bb-filter', b.dataset.f);
-      box.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
-      onChange(b.dataset.f);
-    });
+    const cur = getFilter(), one = MODEL[cur];
+    const opts = [['all', 'All'], ...SPORTS.map(S => [S.s, S.name])];
+    box.innerHTML = opts.map(([k, t]) => `<button type="button" data-f="${k}" aria-pressed="${k === cur || (one && one.sport === k)}">${t}</button>`).join('') +
+      (one ? `<button type="button" class="one" data-f="${one.sport}" aria-pressed="true" title="Show all ${SPORT[one.sport].name}"><i class="mdot" style="--mc:var(--m-${one.m})"></i>${one.name} ✕</button>` : '');
+    box.querySelectorAll('button').forEach(b => b.onclick = () => setFilter(b.dataset.f));
+    function setFilter(f) { store.set('bb-filter', f); filterSeg(box, onChange); onChange(f); }
+    box.setFilter = setFilter;
   }
+
+  /* ---------- one day's bets across both leagues ----------
+     The NBA run writes picks.json + history/<date>.json; the NHL run writes nhl.json + nhl_history/<date>.json.
+     The pages merge them: NHL bets take the NBA bets' shape (market 'shots', the stat in points). */
+  const fromNHL = p => ({ ...p, market: 'shots', sport: 'nhl', PLAYER_ID: p.playerId, opponent: p.opp,
+                          sigma: p.proj != null ? Math.sqrt(Math.max(+p.proj, 0.05)) : null });
+  const nhlBet = b => ({ ...b, market: 'shots', sport: 'nhl', points: b.shots, opponent: b.opp });
+  const nbaDate = d => d?.date;
+  async function loadLeagues() {
+    const [nbaDates, nhlDates, nba, nhl] = await Promise.all([
+      getJSON('history/index.json').catch(() => []), getJSON('nhl_history/index.json').catch(() => []),
+      getJSON('picks.json').catch(() => null), getJSON('nhl.json').catch(() => null)]);
+    const dates = [...new Set([...nbaDates, ...nhlDates, nbaDate(nba), nbaDate(nhl)].filter(Boolean))].sort();
+    const nhlLedger = (nhl?.record?.ledger || []).map(nhlBet);
+    return { dates, nba, nhl, nbaDates: new Set(nbaDates), nhlDates: new Set(nhlDates),
+             latest: dates[dates.length - 1] || null,
+             ledger: [...(nba?.record?.ledger || []), ...nhlLedger],
+             siteLedger: [...(nba?.record?.site_ledger || nba?.record?.ledger || []), ...nhlLedger] };
+  }
+  // the merged day: the NBA day's fields as they are (board, explain, games...), NHL's bets added to picks, NHL's own bits under .nhl
+  async function loadDay(L, date) {
+    const pick = async (latest, set, dir) => latest?.date === date ? latest : set.has(date) ? getJSON(`${dir}/${date}.json`).catch(() => null) : null;
+    const [a, h] = await Promise.all([pick(L.nba, L.nbaDates, 'history'), pick(L.nhl, L.nhlDates, 'nhl_history')]);
+    const day = { ...(a || { date, picks: [], games: [], status: 'ok' }) };
+    day.date = date;
+    day.nbaPosted = !!a;
+    day.picks = [...(a?.picks || []).map(p => ({ ...p, sport: 'nba' })), ...(h?.picks || []).map(fromNHL)];
+    day.games = [...(a?.games || []).map(g => ({ ...g, sport: 'nba' })), ...(h?.games || []).map(g => ({ ...g, sport: 'nhl' }))];
+    day.nhl = h ? { posted: true, message: h.message, paper: !!h.paper, board: (h.board || []).map(fromNHL), updated: h.updated, lines: h.lines, status: h.status }
+                : { posted: false };
+    if (!a && h) { day.updated = h.updated; day.status = h.status; }
+    return day;
+  }
+  // tonight's games (the morning results runs add them), both leagues
+  const tonightOf = L => {
+    const t = todayET(), A = L.nba?.tonight?.date === t ? L.nba.tonight.games : [], H = L.nhl?.tonight?.date === t ? L.nhl.tonight.games : [];
+    return A.length || H.length ? { date: t, games: [...A.map(g => ({ ...g, sport: 'nba' })), ...H.map(g => ({ ...g, sport: 'nhl' }))] } : null;
+  };
 
   // sportsbook logos and links (bet slip where the book supports it; BetMGM and Caesars need your state)
   const LOGO = { DraftKings: 'draftkings', FanDuel: 'fanduel', BetMGM: 'betmgm', Caesars: 'caesars' };
@@ -56,9 +105,11 @@
                      BetMGM: 'https://sports.{state}.betmgm.com/en/sports/basketball-7/betting/usa-9/nba-6004', Caesars: 'https://sportsbook.caesars.com/us/{state}/bet/basketball' };
   const mgm = url => url && url.replace('//sports.{state}.betmgm.com', '//www.{state}.betmgm.com').replace('.betmgm.com/en/sports?options=', '.betmgm.com/en/sportsapp/?options=');   // BetMGM's app opens only /sportsapp/ links (tested Dec 28)
   const betUrl = url => !url ? null : !url.includes('{state}') ? url : userState() ? url.replaceAll('{state}', userState()) : '#state';
-  function book(name, url) {
+  const FALLBACK_NHL = { DraftKings: 'https://sportsbook.draftkings.com/leagues/hockey/nhl', FanDuel: 'https://sportsbook.fanduel.com/navigation/nhl',
+                         BetMGM: 'https://sports.{state}.betmgm.com/en/sports/ice-hockey-12/betting/usa-9/nhl-34', Caesars: 'https://sportsbook.caesars.com/us/{state}/bet/icehockey' };
+  function book(name, url, sport) {
     const inner = `<span class="bk">${LOGO[name] ? `<img src="img/${LOGO[name]}.png" alt="">` : ''}${esc(name)}</span>`;
-    const raw = mgm(url || FALLBACK[name]), u = betUrl(raw);
+    const raw = mgm(url || (sport === 'nhl' ? FALLBACK_NHL : FALLBACK)[name]), u = betUrl(raw);
     if (!u) return inner;
     const tip = u === '#state' ? `Choose your state to open ${name}` : url ? `Add this bet to your ${name} bet slip` : `Open ${name}`;
     return `<a class="bklink" href="${esc(u)}"${u !== '#state' ? ' target="_blank" rel="noopener noreferrer"' : ` data-url="${esc(raw)}" data-name="${esc(name)}"`} title="${esc(tip)}">${inner}</a>`;
@@ -124,9 +175,10 @@
   }
 
   const pill = r => `<span class="pill ${r === 'win' ? 'win' : r === 'loss' ? 'loss' : settled(r) ? 'other' : 'pending'}">${RES[r] || 'Pending'}</span>`;
-  const mchip = m => `<span class="mchip" style="--mc:var(--m-${m})"><i class="mdot"></i>${MODEL[m].name}</span>`;
+  const mchip = m => `<span class="mchip" style="--mc:var(--m-${m})"><i class="mdot"></i>${SPORT[MODEL[m].sport].name} ${MODEL[m].name}</span>`;
 
   root.NL = { $, esc, sgn, pct, odds, cls, cap, longDate, short, weekday, monthName, todayET, tipET, seasonOf, store, getJSON,
-              MODELS, MODEL, marketOf, settled, RES, getFilter, filterSeg, book, statePicker, sum, unitsCI, drawChart, pill, mchip, mgm,
+              MODELS, MODEL, unitFor, SPORTS, SPORT, marketOf, sportOf, settled, RES, getFilter, inFilter, filterModels, filterLabel, filterSeg,
+              loadLeagues, loadDay, tonightOf, fromNHL, nhlBet, book, statePicker, sum, unitsCI, drawChart, pill, mchip, mgm,
               money, dollars, unitSize };
 })(window);
