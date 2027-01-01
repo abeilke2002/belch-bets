@@ -9,8 +9,8 @@ Credentials (GitHub secrets), either kind; without them nothing is posted:
     new X_REFRESH_TOKEN secret (re-authorising) takes precedence over the saved one.
   OAuth 1.0a: X_API_KEY, X_API_SECRET, X_ACCESS_TOKEN, X_ACCESS_SECRET.
 Noon: one post per model, each bet as player, side, line and sportsbook, with picks_card.py's image of the numbers and
-reasons behind each; a model with no bets gets a short "No bets today" post saying why. 9 AM, after the month cards: each
-model's noon post quoted with its results ("Receipts", a check or cross and the final stat per bet). 9 AM: a thread of month cards (month_card.py): this month's calendar of
+reasons behind each; a model with no bets gets a short "No bets today" post saying why. (RECEIPTS, off: at 9 AM, quote
+each model's noon post with its results.) 9 AM: a thread of month cards (month_card.py): this month's calendar of
 nightly profit at $50 a unit with last night called out, then each earlier month's final card as a reply, newest first
 (the site's ledger, so they agree). Text only for a card that fails to upload. Each post goes out once (data/live/x_posted.json); nothing on days without games; the
 update only once the night's bets are all settled; text only, no site link (the site is private, and a link costs more per post).
@@ -134,6 +134,7 @@ def update_text(site):
         prev = prev[1:]
 
 
+RECEIPTS = False                                            # off: the month card already covers results
 MARK = {'win': '✅', 'loss': '❌', 'push': '➖', 'void': '⚪'}
 
 
@@ -413,7 +414,7 @@ def post_results(site):
                          reply_images=[png for _, png in past])]
     else:
         out = ['X: no settled bets for that night, nothing posted']
-    if night(site):
+    if RECEIPTS and night(site):
         out.append(post_receipts(site))             # each noon post quoted with its results
     return '; '.join(out)
 
