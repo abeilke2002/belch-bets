@@ -100,6 +100,8 @@ SOG_X = TOI_X + ['toi_hat', 'sog_s', 'sog_10', 'sog_3', 'att_s', 'att_10', 'att_
 P_TOI = dict(objective='regression', learning_rate=0.05, num_leaves=31, min_data_in_leaf=200, feature_fraction=0.8,
              bagging_fraction=0.8, bagging_freq=1, verbose=-1)
 P_SOG = dict(P_TOI, objective='poisson')
+PRED_COLS = ['gameId', 'playerId', 'date', 'yr', 'teamAbbrev', 'opponentTeamAbbrev', 'skaterFullName', 'gp',
+             'shots', 'timeOnIce', 'toi_hat', 'mu', 'b_season']
 
 
 def fit(params, X, y, rounds):
@@ -118,7 +120,7 @@ def score(y, mu):
 def main():
     d = features(base())
     d = d[d.yr >= 2020]                                           # 2019-20 only feeds last-season features
-    rows, toi_rows = [], []
+    rows, toi_rows, preds = [], [], []
     for yr in TEST:
         tr, te = d[d.yr < yr].copy(), d[d.yr == yr].copy()
         if te.empty:
@@ -134,6 +136,7 @@ def main():
         te['mu'] = ms.predict(te[SOG_X])
         ok = te.b_season.notna() & (te.gp >= 1)
         t = te[ok]
+        preds.append(t[PRED_COLS])
         toi_base = np.where(t.gp >= 5, t.toi_s, t.p_toi.fillna(t.toi_s))
         toi_rows.append({'season': f'{yr}-{str(yr + 1)[2:]}', 'games': len(t),
                          'TOI MAE model': np.abs(t.timeOnIce - t.toi_hat).mean(),
@@ -149,6 +152,7 @@ def main():
     r = pd.DataFrame(rows)
     print(r.round(4).to_string(index=False))
     r.to_csv(NHL / 'sog_walkforward.csv', index=False)
+    pd.concat(preds).to_parquet(NHL / 'sog_preds.parquet')       # per player-game, for nhl_backtest.py
 
 
 if __name__ == '__main__':
