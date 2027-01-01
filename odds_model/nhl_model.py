@@ -23,9 +23,11 @@ TEST = [2023, 2024, 2025, 2026]          # season start years: 2023-24 ... 2026-
 LINES = [1.5, 2.5, 3.5]
 
 
-def base():
-    d = pd.read_parquet(NHL / 'skater_games.parquet')
-    d = d[d.timeOnIce > 0].copy()
+def base(d=None):
+    """Played games (skater_games.parquet by default), plus any rows still to be played (future=True, stats blank)."""
+    d = pd.read_parquet(NHL / 'skater_games.parquet') if d is None else d
+    fut = d['future'].eq(True) if 'future' in d else False
+    d = d[(d.timeOnIce > 0) | fut].copy()
     d['date'] = pd.to_datetime(d.gameDate)
     d['yr'] = d.season                                            # gameId // 1e6 = season start year
     d['D'] = (d.positionCode == 'D').astype(int)
@@ -80,7 +82,8 @@ def features(d):
     d['sog60_10'] = d.sog_10 / d.toi_10 * 60
     d['att60_s'] = d.att_s / d.toi_s * 60
     d['att60_10'] = d.att_10 / d.toi_10 * 60
-    d['share'] = (g.shots.cumsum() - d.shots) / (g.t_shots.cumsum() - d.t_shots).replace(0, np.nan)   # before this game
+    before = lambda c: g[c].transform(lambda x: x.shift().cumsum())          # season sum over earlier games
+    d['share'] = before('shots') / before('t_shots').replace(0, np.nan)
     d['days_off'] = d.groupby('playerId').date.diff().dt.days.clip(upper=30)
     # last season, per game
     ps = d.groupby(['playerId', 'yr']).agg(p_toi=('timeOnIce', 'mean'), p_pp=('ppTimeOnIce', 'mean'),

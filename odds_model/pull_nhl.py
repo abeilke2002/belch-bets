@@ -61,7 +61,12 @@ def month(report, ym):
     """Every row of one report for one calendar month (regular season only)."""
     y, m = map(int, ym.split('-'))
     last = (dt.date(y + m // 12, m % 12 + 1, 1) - dt.timedelta(days=1)).isoformat()
-    exp = f'gameDate<="{last} 23:59:59" and gameDate>="{ym}-01" and gameTypeId=2'
+    return span(report, f'{ym}-01', last)
+
+
+def span(report, first_day, last_day):
+    """Every row of one report for games from first_day to last_day (YYYY-MM-DD, inclusive; regular season only)."""
+    exp = f'gameDate<="{last_day} 23:59:59" and gameDate>="{first_day}" and gameTypeId=2'
     first = get(report, exp, 0)
     rows, total = list(first.get('data', [])), first.get('total', 0)
     for start in range(PAGE, total, PAGE):
@@ -110,8 +115,8 @@ def load(report):
     return pd.concat([p for p in parts if len(p)], ignore_index=True) if parts else pd.DataFrame()
 
 
-def merge():
-    toi, rt, sm = load('skater/timeonice'), load('skater/realtime'), load('skater/summary')
+def combine(toi, sm, rt):
+    """One row per skater-game: ice time + scoring summary (+ shot attempts when pulled)."""
     key = ['gameId', 'playerId']
     toi = toi[key + ['gameDate', 'teamAbbrev', 'opponentTeamAbbrev', 'homeRoad', 'skaterFullName', 'positionCode',
                      'timeOnIce', 'evTimeOnIce', 'ppTimeOnIce', 'shTimeOnIce', 'otTimeOnIce', 'shifts']]
@@ -123,7 +128,21 @@ def merge():
         sk = sk.merge(rt, on=key, how='left')
     sk = sk.drop_duplicates(key)
     sk['season'] = (sk.gameId // 1_000_000).astype(int)
+    return sk
+
+
+def days(first_day, last_day):
+    """Skater rows for a short date range (the daily run: yesterday's games), or an empty frame if none were played."""
+    toi = span('skater/timeonice', first_day, last_day)
+    if toi.empty:
+        return toi
+    return combine(toi, span('skater/summary', first_day, last_day), span('skater/realtime', first_day, last_day))
+
+
+def merge():
+    sk = combine(load('skater/timeonice'), load('skater/summary'), load('skater/realtime'))
     sk.to_parquet(OUT / 'skater_games.parquet')
+    key = ['gameId', 'playerId']
     g = load('goalie/summary').drop_duplicates(key)
     g['season'] = (g.gameId // 1_000_000).astype(int)
     g.to_parquet(OUT / 'goalie_games.parquet')

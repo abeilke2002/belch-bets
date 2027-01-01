@@ -16,6 +16,7 @@ odds_model/data/*
 !odds_model/data/site/
 !odds_model/data/injury_reports/
 !odds_model/data/odds_live/
+!odds_model/data/nhl_live/
 !odds_model/data/live/
 !odds_model/data/schedules/
 !odds_model/data/bet_log.csv

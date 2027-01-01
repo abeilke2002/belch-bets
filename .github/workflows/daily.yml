@@ -2,6 +2,7 @@
 #   picks    12:00 PM ET   noon odds + injury report -> the day's bets -> site and X
 #   close    evenings, ~10-20 min before each bet's tip: closing lines for games with a bet
 #   results  9:00 AM ET    ESPN box scores -> settle the bets -> site and X
+#   NHL      after picks and results: NHL shots on goal on its own page (nhl_daily.py); its own step, never holds up the NBA
 # The Cloudflare Worker's crons start all three on time (worker.js); GitHub's own schedule below is only a late backup
 # for picks and results (it often starts hours late). Also runnable by hand from the Actions tab.
 name: daily
@@ -13,11 +14,11 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: picks, close, results, remove (drop a bet, names in override), explain (add the model breakdown to the current day), announce (post the text in args to X), xauth or xcheck (test the X sign-in, posts nothing), clv (today's bets, noon line vs now, about 5 credits)
+        description: picks, close, results, remove (drop a bet, names in override), explain (add the model breakdown to the current day), announce (post the text in args to X), xauth or xcheck (test the X sign-in, posts nothing), clv (today's bets, noon line vs now, about 5 credits), nhl (only the NHL step; args e.g. picks --dry)
         required: true
         default: picks
         type: choice
-        options: [picks, close, results, remove, explain, announce, xauth, xcheck, clv]
+        options: [picks, close, results, remove, explain, announce, xauth, xcheck, clv, nhl]
       override:
         description: 'picks: fix a status and rerun, e.g. Luka Doncic=Available. remove: bets to drop, e.g. Daniel Gafford=price moved'
         required: false
@@ -90,12 +91,12 @@ jobs:
       - if: steps.mode.outputs.mode != 'skip'
         run: pip install -q -r ../requirements.txt
       - name: Build features from the box scores
-        if: steps.mode.outputs.mode != 'skip' && steps.mode.outputs.mode != 'close' && steps.mode.outputs.mode != 'announce' && steps.mode.outputs.mode != 'xauth' && steps.mode.outputs.mode != 'xcheck' && steps.mode.outputs.mode != 'remove' && steps.mode.outputs.mode != 'clv'
+        if: steps.mode.outputs.mode != 'skip' && steps.mode.outputs.mode != 'close' && steps.mode.outputs.mode != 'announce' && steps.mode.outputs.mode != 'xauth' && steps.mode.outputs.mode != 'xcheck' && steps.mode.outputs.mode != 'remove' && steps.mode.outputs.mode != 'clv' && steps.mode.outputs.mode != 'nhl'
         run: |
           python build_features.py > /dev/null
           python injury_reports.py > /dev/null       # data/noon_injuries.parquet: who was on each game's report (teammates returning)
       - name: Run the pipeline
-        if: steps.mode.outputs.mode != 'skip'
+        if: steps.mode.outputs.mode != 'skip' && steps.mode.outputs.mode != 'nhl'
         env:
           ANNOUNCE: ${{ inputs.args }}            # announce mode: the post's text (read by post_x.py, never put on a command line)
           OVERRIDE: ${{ inputs.override }}        # picks: status overrides (read by daily_pipeline.py --set)
@@ -108,6 +109,16 @@ jobs:
           elif [ "${{ steps.mode.outputs.mode }}" = close ]; then python daily_pipeline.py close --window 20 ${{ inputs.args }}
           elif [ "${{ steps.mode.outputs.mode }}" = picks ]; then python daily_pipeline.py picks $BACKUP ${{ inputs.args }}
           else python daily_pipeline.py ${{ steps.mode.outputs.mode }} ${{ inputs.args }}; fi
+      - name: NHL shots on goal (its own page and record; a failure here never touches the NBA bets)
+        if: always() && (steps.mode.outputs.mode == 'picks' || steps.mode.outputs.mode == 'results' || steps.mode.outputs.mode == 'nhl')
+        continue-on-error: true
+        timeout-minutes: 8
+        env:
+          ODDS_API_KEY_3: ${{ secrets.ODDS_API_KEY_3 }}   # the paid key, for NHL only
+          NHL_ARGS: ${{ inputs.args }}                   # nhl mode: what to run, e.g. picks --dry
+        run: |
+          if [ "${{ steps.mode.outputs.mode }}" = nhl ]; then python nhl_daily.py $NHL_ARGS
+          else python nhl_daily.py ${{ steps.mode.outputs.mode }} --deploy; fi
       - name: Save the day's data
         if: always() && steps.mode.outputs.mode != 'skip'
         working-directory: .

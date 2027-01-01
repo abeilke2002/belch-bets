@@ -130,11 +130,12 @@
         stroke-linecap:round;stroke-linejoin:round}`;
     document.head.appendChild(css);
     const path = location.pathname.replace(/^\//, '') || 'index.html';
-    const here = /^(index\.html)?$/.test(path) ? 'today' : path === 'results.html' ? 'results' : /^(points|rebounds|assists)\.html$/.test(path) ? 'board' : '';
+    const here = /^(index\.html)?$/.test(path) ? 'today' : path === 'results.html' ? 'results' : /^(points|rebounds|assists)\.html$/.test(path) ? 'board' : path === 'nhl.html' ? 'nhl' : '';
     const tabs = [
       ['today', './', 'Today', '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/>'],
       ['results', 'results.html', 'Results', '<path d="M5 19V11M12 19V5M19 19v-5"/>'],
       ['board', 'points.html', 'Board', '<path d="M8 6h11M8 12h11M8 18h11M4 6h.01M4 12h.01M4 18h.01"/>'],
+      ['nhl', 'nhl.html', 'NHL', '<ellipse cx="12" cy="9" rx="8" ry="3.5"/><path d="M4 9v5c0 1.9 3.6 3.5 8 3.5s8-1.6 8-3.5V9"/>'],
     ];
     const bar = document.createElement('nav');
     bar.className = 'tabbar'; bar.setAttribute('aria-label', 'App');
