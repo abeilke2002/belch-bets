@@ -8,8 +8,9 @@ Credentials (GitHub secrets), either kind; without them nothing is posted:
     encrypted with X_TOKEN_KEY in data/live/x_token.enc (committed by the run like the rest of data/live). Setting a
     new X_REFRESH_TOKEN secret (re-authorising) takes precedence over the saved one.
   OAuth 1.0a: X_API_KEY, X_API_SECRET, X_ACCESS_TOKEN, X_ACCESS_SECRET.
-Noon: one post per model, each bet as player, side, line and sportsbook (no projections or records); a model with no
-bets gets a short "No bets today" post saying why. 9 AM: a thread of month cards (month_card.py): this month's calendar of
+Noon: one post per model, each bet as player, side, line and sportsbook, with picks_card.py's image of the numbers and
+reasons behind each; a model with no bets gets a short "No bets today" post saying why. 9 AM, after the month cards: each
+model's noon post quoted with its results ("Receipts", a check or cross and the final stat per bet). 9 AM: a thread of month cards (month_card.py): this month's calendar of
 nightly profit at $50 a unit with last night called out, then each earlier month's final card as a reply, newest first
 (the site's ledger, so they agree). Text only for a card that fails to upload. Each post goes out once (data/live/x_posted.json); nothing on days without games; the
 update only once the night's bets are all settled; text only, no site link (the site is private, and a link costs more per post).
@@ -131,6 +132,45 @@ def update_text(site):
         if xlen(text) <= LIMIT or not prev:
             return text
         prev = prev[1:]
+
+
+MARK = {'win': '✅', 'loss': '❌', 'push': '➖', 'void': '⚪'}
+
+
+def noon_post_id(m, day, done):
+    """The id of that day's latest post of one model's bets (an 'Updated' repost if the picks changed), or None."""
+    ids = [v for k, v in done.items() if k == f'{day}:{m}' or k.startswith(f'{day}:{m}:update:')]
+    return ids[-1] if ids else None
+
+
+def receipt_text(site, m):
+    """The 9 AM quote of one model's noon post: 'Receipts · Rebounds · Wed Dec 31: 2-1 · +1.0u' then each bet as
+    ✅/❌ with the final stat. None if the model had no bets that night."""
+    import month_card as MC
+    bets = sorted(night(site, m), key=lambda b: -(b.get('edge') or 0))
+    if not bets:
+        return None
+    s = MC.summary([b for b in bets if b['result'] in SETTLED])
+    head = f"Receipts · {dict(MODELS)[m]} · {day_label(site['date'])}: {MC.record(s)} · {units(s['units'])}"
+    rows = [f"{MARK.get(b['result'], '')} {b['player']} {side(b)} {b['line']:g} {stat(b)}"
+            + (f" ({b['points']:g})" if isinstance(b.get('points'), (int, float)) else '') for b in bets]
+    while rows:
+        more = len(bets) - len(rows)
+        text = '\n'.join([head, ''] + rows + ([f'+{more} more'] if more else []))
+        if xlen(text) <= LIMIT:
+            return text
+        rows = rows[:-1]
+    return head
+
+
+def post_receipts(site):
+    """9 AM: quote each model's noon post with how its bets did (once per model and night)."""
+    done, out = posted_keys(), []
+    for m, _ in MODELS:
+        qid, text = noon_post_id(m, site['date'], done), receipt_text(site, m)
+        if qid and text:
+            out.append(post_once(f"receipt:{site['date']}:{m}", text, quote=qid))
+    return '; '.join(out) or 'X: no receipts to post'
 
 
 def past_month_cards(site):
@@ -295,12 +335,12 @@ def upload_image(png, auth):
         return None
 
 
-def post_once(key, text, image=None, fallback=None, reply_images=None):
+def post_once(key, text, image=None, fallback=None, reply_images=None, quote=None):
     """Post `text` (or a list of posts, as a thread) unless `key` was already posted; `image` (PNG bytes, or a list of
     them, up to 4) goes on the first post when it uploads, and reply_images[i] (one PNG or None) on post i + 1. A post
     with text '' and an image is the image alone, or its `fallback` (text; a list gives one per post) if the image
-    doesn't upload. Returns a one-line status; never raises (posting must not fail
-    a run)."""
+    doesn't upload. `quote`: a post id the first post quotes. Returns a one-line status; never raises (posting must not
+    fail a run)."""
     try:
         if not (all(os.environ.get(k) for k in OAUTH2) or all(os.environ.get(k) for k in KEYS)):
             return 'X: keys not set, nothing posted'
@@ -320,7 +360,7 @@ def post_once(key, text, image=None, fallback=None, reply_images=None):
             if not t and not here:
                 continue                                 # nothing to post for this reply
             body = {**({'text': t} if t else {}), **({'reply': {'in_reply_to_tweet_id': prev}} if prev else {}),
-                    **({'media': {'media_ids': here}} if here else {})}
+                    **({'media': {'media_ids': here}} if here else {}), **({'quote_tweet_id': quote} if quote and i == 0 else {})}
             r = requests.post(URL, json=body, timeout=30, headers={'Authorization': auth})
             if r.status_code != 201:
                 scope = f' [token scopes: {SCOPES}]' if SCOPES is not None else ''
@@ -338,6 +378,16 @@ def post_once(key, text, image=None, fallback=None, reply_images=None):
         return f'X: post failed ({type(e).__name__}: {e})'
 
 
+def picks_cards(m, site):
+    """The noon post's images for one model (picks_card.py), [] if none or they can't be drawn (the post goes out as text)."""
+    try:
+        import picks_card
+        return picks_card.cards(site, m)
+    except Exception as e:
+        print(f'X: {m} picks card failed ({type(e).__name__}: {e})', flush=True)
+        return []
+
+
 def posted_keys():
     return json.loads(POSTED.read_text()) if POSTED.exists() else {}
 
@@ -348,7 +398,7 @@ def post_picks(site):
         return 'X: no games or no picks today, nothing posted'
     if site['date'] in posted_keys():                   # posted before the per-model format: don't repost the day
         return f"X: already posted {site['date']}"
-    return '; '.join(post_once(f"{site['date']}:{m}", picks_posts(site, m)) for m, _ in MODELS)
+    return '; '.join(post_once(f"{site['date']}:{m}", picks_posts(site, m), image=picks_cards(m, site)) for m, _ in MODELS)
 
 
 def post_results(site):
@@ -363,6 +413,8 @@ def post_results(site):
                          reply_images=[png for _, png in past])]
     else:
         out = ['X: no settled bets for that night, nothing posted']
+    if night(site):
+        out.append(post_receipts(site))             # each noon post quoted with its results
     return '; '.join(out)
 
 
@@ -387,7 +439,8 @@ if __name__ == '__main__':
         if text.lower() == 'picks':                       # the day's picks changed after the noon post
             for m, _ in MODELS:                            # one update per model, each distinct version posted once
                 posts = picks_posts(site, m, ' · Updated')
-                print(post_once(f"{site['date']}:{m}:update:" + hashlib.sha256('|'.join(posts).encode()).hexdigest()[:12], posts))
+                print(post_once(f"{site['date']}:{m}:update:" + hashlib.sha256('|'.join(posts).encode()).hexdigest()[:12], posts,
+                                image=picks_cards(m, site)))
             try:
                 import push
                 print(push.notify_picks(site))           # the app's "Bets updated" alert
@@ -398,6 +451,14 @@ if __name__ == '__main__':
     elif '--dry-run' in sys.argv:
         print(picks_text(site), '\n=====')
         print(update_text(site) if night(site) else 'update: nothing settled for that night', '\n---')
+        for m, _ in MODELS:
+            t = receipt_text(site, m)
+            if t:
+                print(f"[quotes {noon_post_id(m, site['date'], posted_keys())}]\n{t}\n---")
+        (DATA / 'x_cards').mkdir(exist_ok=True)
+        for m, _ in MODELS:
+            for i, png in enumerate(picks_cards(m, site)):
+                (DATA / 'x_cards' / f'picks_{m}{"_" + str(i + 1) if i else ""}.png').write_bytes(png)
         if night(site):
             (DATA / 'x_cards').mkdir(exist_ok=True)
             (DATA / 'x_cards' / 'month.png').write_bytes(month_card(site) or b'')
