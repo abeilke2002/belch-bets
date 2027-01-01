@@ -119,6 +119,11 @@ jobs:
         run: |
           if [ "${{ steps.mode.outputs.mode }}" = nhl ]; then python nhl_daily.py $NHL_ARGS
           else python nhl_daily.py ${{ steps.mode.outputs.mode }} --deploy; fi
+      - name: Phone alerts (the noon bets or the 9 AM results, NBA and NHL in one alert)
+        if: always() && (steps.mode.outputs.mode == 'picks' || steps.mode.outputs.mode == 'results') && !contains(inputs.args, '--replay') && !contains(inputs.args, '--no-deploy')
+        continue-on-error: true
+        timeout-minutes: 3
+        run: python push.py --send ${{ steps.mode.outputs.mode }}
       - name: Save the day's data
         if: always() && steps.mode.outputs.mode != 'skip'
         working-directory: .

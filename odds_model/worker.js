@@ -111,13 +111,15 @@ async function sendToAll(env, payload, kind) {
 }
 
 /* ---------- game-final alerts: as each game with a bet ends, its bets graded from ESPN's box score ----------
-   Same grading as the Today page's live view (display only: the 9 AM results run grades the record). Once per game. */
+   NBA (picks.json) and NHL (nhl.json) alike; "Tonight" counts both. Same grading as the Today page's live view (display
+   only: the 9 AM results run grades the record). Once per game. */
 const ESPN_HOSTS = ['https://site.api.espn.com', 'https://site.web.api.espn.com'];
 // ESPN JSON (scoreboard / summary), trying both hosts with browser-like headers; ESPN answers some requests with an HTML page
-async function espn(path) {
+const SPORT_PATH = { nba: 'basketball/nba', nhl: 'hockey/nhl' };
+async function espn(path, sport = 'nba') {
   let last = '';
   for (const host of ESPN_HOSTS) {
-    const r = await fetch(`${host}/apis/site/v2/sports/basketball/nba/${path}`, { headers: { accept: 'application/json',
+    const r = await fetch(`${host}/apis/site/v2/sports/${SPORT_PATH[sport]}/${path}`, { headers: { accept: 'application/json',
       'user-agent': 'Mozilla/5.0 (compatible; NoonLine/1.0)' } });
     const text = await r.text();
     if (r.ok && text.trimStart().startsWith('{')) return JSON.parse(text);
@@ -125,55 +127,74 @@ async function espn(path) {
   }
   throw new Error(`ESPN ${path}: ${last}`);
 }
-const ESPN_TEAM = { GSW: 'GS', NOP: 'NO', NYK: 'NY', SAS: 'SA', UTA: 'UTAH', WAS: 'WSH' };
-const OURS = Object.fromEntries(Object.entries(ESPN_TEAM).map(([a, b]) => [b, a]));       // ESPN's code -> the site's
-const UNIT = { points: 'pts', rebounds: 'reb', assists: 'ast' };
+const ESPN_TEAMS = { nba: { GSW: 'GS', NOP: 'NO', NYK: 'NY', SAS: 'SA', UTA: 'UTAH', WAS: 'WSH' },
+                     nhl: { TBL: 'TB', NJD: 'NJ', SJS: 'SJ', LAK: 'LA' } };
+const OURS_BY = Object.fromEntries(Object.entries(ESPN_TEAMS).map(([lg, m]) => [lg, Object.fromEntries(Object.entries(m).map(([a, b]) => [b, a]))]));   // ESPN's code -> the site's
+const UNIT = { points: 'pts', rebounds: 'reb', assists: 'ast', shots: 'SOG' };
+const STAT_KEY = { points: 'points', rebounds: 'rebounds', assists: 'assists', shots: 'shotsTotal' };     // ESPN box score keys
 const SETTLED = ['win', 'loss', 'push', 'void'];
 const normName = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[.'’]/g, '')
   .replace(/\b(jr|sr|ii|iii|iv)\b/g, '').replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim();
 const units = (v, dp = 2) => { const r = Number(v.toFixed(dp)) + 0; return `${r > 0 ? '+' : r < 0 ? '−' : ''}${Math.abs(r).toFixed(dp)}u`; };
 
+// One league's bets for the night: [{sport, date, picks, official(p)}], or null (no page, or nothing left to grade)
+async function leagueBets(env, sport) {
+  const r = await env.ASSETS.fetch(new Request(`https://site.local/${sport === 'nba' ? 'picks' : 'nhl'}.json`));
+  if (!r.ok) return null;
+  const site = await r.json(), ledger = site.record?.ledger || [];
+  const picks = (site.picks || []).map(p => ({ ...p, sport, market: sport === 'nhl' ? 'shots' : (p.market || 'points') }));
+  const official = p => ledger.find(b => b.date === site.date && b.player === p.player && (sport === 'nhl' || (b.market || 'points') === p.market)
+    && b.side === p.side && SETTLED.includes(b.result));
+  return { sport, date: site.date, picks, official };
+}
+
 async function finalsTick(env, { dry = false } = {}) {
-  const r = await env.ASSETS.fetch(new Request('https://site.local/picks.json'));
-  if (!r.ok) return [];
-  const site = await r.json(), picks = site.picks || [], ledger = site.record?.ledger || [];
-  const market = b => b.market || 'points';
-  const official = p => ledger.find(b => b.date === site.date && b.player === p.player && market(b) === market(p) && b.side === p.side && SETTLED.includes(b.result));
-  if (!picks.length || picks.every(official)) return [];
-  const sb = await espn(`scoreboard?dates=${site.date.replaceAll('-', '')}`);
-  const events = (sb.events || []).map(e => ({ id: e.id, state: e.status?.type?.state,
-    teams: (e.competitions?.[0]?.competitors || []).map(c => ({ abbr: c.team?.abbreviation, score: c.score, home: c.homeAway === 'home' })) }));
-  const eventFor = p => { const t = ESPN_TEAM[p.team] || p.team; return events.find(e => e.teams.some(x => x.abbr === t)); };
-  const finals = [...new Set(picks.map(eventFor).filter(e => e && e.state === 'post').map(e => e.id))];
+  const leagues = (await Promise.all(['nba', 'nhl'].map(lg => leagueBets(env, lg).catch(() => null)))).filter(Boolean);
+  const day = leagues.map(L => L.date).sort().pop();
+  const live = leagues.filter(L => L.date === day && L.picks.length);          // tonight's leagues
+  const picks = live.flatMap(L => L.picks), officialOf = new Map(live.map(L => [L.sport, L.official]));
+  if (!picks.length || picks.every(p => officialOf.get(p.sport)(p))) return [];
+  const events = [];
+  for (const L of live) {
+    const sb = await espn(`scoreboard?dates=${day.replaceAll('-', '')}`, L.sport);
+    for (const e of sb.events || []) events.push({ id: e.id, sport: L.sport, state: e.status?.type?.state,
+      teams: (e.competitions?.[0]?.competitors || []).map(c => ({ abbr: c.team?.abbreviation, score: c.score, home: c.homeAway === 'home' })) });
+  }
+  const eventFor = p => { const t = ESPN_TEAMS[p.sport][p.team] || p.team; return events.find(e => e.sport === p.sport && e.teams.some(x => x.abbr === t)); };
+  const finals = [...new Set(picks.map(eventFor).filter(e => e && e.state === 'post'))];
   const graded = new Map();
-  for (const id of finals) {
-    const d = await espn(`summary?event=${id}`);
-    const players = {};
+  for (const e of finals) {
+    const d = await espn(`summary?event=${e.id}`, e.sport);
+    const players = {}, byLast = {};
     for (const team of d.boxscore?.players || []) for (const blk of team.statistics || []) for (const a of blk.athletes || []) {
       const st = a.stats && a.stats.length ? Object.fromEntries((blk.keys || []).map((k, i) => [k, a.stats[i]])) : null;
-      players[normName(a.athlete?.displayName)] = { st, dnp: !st || a.didNotPlay };
+      const nm = normName(a.athlete?.displayName), row = { st, dnp: !st || a.didNotPlay, team: team.team?.abbreviation };
+      players[nm] = row;
+      (byLast[`${row.team}:${nm.split(' ').pop()}`] ||= []).push(row);
     }
-    for (const p of picks.filter(p => eventFor(p)?.id === id)) {
-      const pl = players[normName(p.player)];
+    for (const p of picks.filter(p => eventFor(p) === e)) {
+      const nm = normName(p.player), alt = byLast[`${ESPN_TEAMS[p.sport][p.team] || p.team}:${nm.split(' ').pop()}`];
+      const pl = players[nm] || (alt && alt.length === 1 ? alt[0] : null);       // 'Alex' vs 'Alexander': same surname, same team
+      if (!pl && p.sport === 'nhl') { graded.set(p, { state: 'void', units: 0 }); continue; }   // an NHL scratch isn't in the box score
       if (!pl) continue;                                      // no box score line yet: wait for the next tick
       if (pl.dnp) { graded.set(p, { state: 'void', units: 0 }); continue; }
-      const v = +pl.st[market(p)] || 0, won = p.side === 'OVER' ? v > p.line : v < p.line, stake = p.stake || 1;
+      const v = +pl.st[STAT_KEY[p.market]] || 0, won = p.side === 'OVER' ? v > p.line : v < p.line, stake = p.stake || 1;
       graded.set(p, { state: won ? 'win' : 'loss', v, units: won ? stake * (p.price > 0 ? p.price / 100 : 100 / -p.price) : -stake });
     }
   }
   const all = [...graded.values()], w = all.filter(g => g.state === 'win').length, l = all.filter(g => g.state === 'loss').length;
   const toGo = picks.length - graded.size, night = all.reduce((a, g) => a + g.units, 0);
   const out = [];
-  for (const id of finals) {
-    const mine = picks.filter(p => eventFor(p)?.id === id), key = `final:${site.date}:${id}`;
+  for (const e of finals) {
+    const mine = picks.filter(p => eventFor(p) === e), key = e.sport === 'nba' ? `final:${day}:${e.id}` : `final:${day}:${e.sport}:${e.id}`;
     if (mine.some(p => !graded.has(p)) || await env.PUSH.get(key)) continue;
-    const e = events.find(x => x.id === id), away = e.teams.find(t => !t.home) || e.teams[0], home = e.teams.find(t => t.home) || e.teams[1];
+    const away = e.teams.find(t => !t.home) || e.teams[0], home = e.teams.find(t => t.home) || e.teams[1], ours = OURS_BY[e.sport];
     const lines = mine.map(p => {
-      const g = graded.get(p), bet = `${p.player} ${p.side === 'OVER' ? 'O' : 'U'}${p.line} ${UNIT[market(p)]}`;
+      const g = graded.get(p), bet = `${p.player} ${p.side === 'OVER' ? 'O' : 'U'}${p.line} ${UNIT[p.market]}`;
       return g.state === 'void' ? `➖ ${bet}: didn't play (void)` : `${g.state === 'win' ? '✅' : '❌'} ${bet}: ${g.v} (${units(g.units)})`;
     });
     lines.push(`Tonight: ${w}-${l}${toGo ? `, ${toGo} to go` : ''} · ${units(night, 1)}`);
-    const payload = { title: `Final: ${OURS[away.abbr] || away.abbr} ${away.score}, ${OURS[home.abbr] || home.abbr} ${home.score}`, body: lines.join('\n'), url: '/', tag: `final-${id}`, badge: toGo };
+    const payload = { title: `Final: ${ours[away.abbr] || away.abbr} ${away.score}, ${ours[home.abbr] || home.abbr} ${home.score}`, body: lines.join('\n'), url: '/', tag: `final-${e.id}`, badge: toGo };
     if (!dry) { payload.result = await sendToAll(env, payload, 'finals'); await env.PUSH.put(key, '1', { expirationTtl: 3 * 86400 }); }
     out.push(payload);
   }

@@ -1202,11 +1202,7 @@ def main():
                     print('X: waiting for the injury report (the rerun posts)')
                 else:
                     print(post_picks(site) if args.mode == 'picks' else post_results(site))
-                try:                                     # the home-screen app's alerts (push.py); never fails the run
-                    import push
-                    print(push.notify_picks(site) if args.mode == 'picks' else push.notify_results(site))
-                except Exception as e:
-                    print(f'push: skipped ({type(e).__name__}: {e})')
+                # the phone alerts go out from the workflow's last step (push.py --send), NBA and NHL in one
     except OverrideError as e:                   # a typo in an override: say so, leave the site as it was
         print(f'ERROR: {e}')
         sys.exit(1)

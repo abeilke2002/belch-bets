@@ -499,7 +499,7 @@ if __name__ == '__main__':
                                 image=picks_cards(m, site)))
             try:
                 import push
-                print(push.notify_picks(site))           # the app's "Bets updated" alert
+                print(push.notify_picks(site, push.load_nhl()))   # the app's "Bets updated" alert, both leagues
             except Exception as e:
                 print(f'push: skipped ({type(e).__name__}: {e})')
             sys.exit()
