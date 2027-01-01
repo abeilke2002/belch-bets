@@ -26,8 +26,10 @@ BG, PANEL, LINE = '#0b0d10', '#14181e', '#262d37'
 INK, INK2, MUTED = '#eceef1', '#b9c0ca', '#6f7986'
 ACCENT, WIN, LOSS = '#e8a35c', '#4cc38a', '#ee6d64'
 WIN_BG, LOSS_BG, EVEN_BG = '#12301f', '#3a1719', '#1b2027'
-COLOR = {'points': '#e8a35c', 'rebounds': '#5fa8f0', 'assists': '#b58cf2'}
+COLOR = {'points': '#e8a35c', 'rebounds': '#5fa8f0', 'assists': '#b58cf2', 'shots': '#e0e35a'}   # the site's model colors
 MODELS = [('points', 'Points'), ('rebounds', 'Rebounds'), ('assists', 'Assists')]
+NHL = {'models': [('shots', 'Shots on goal')], 'league': 'NHL',            # render(..., **NHL): the NHL record's card
+       'foot': 'NHL shots on goal · every bet from the noon run, graded the next morning'}
 SETTLED = ('win', 'loss', 'push', 'void')
 W, H, DPI = 1080, 1350, 200
 M = 56                                                        # side margin, px
@@ -91,10 +93,12 @@ class Card:
         return buf.getvalue()
 
 
-def render(ledger, night, path=None, final=False):
+def render(ledger, night, path=None, final=False, models=MODELS, league=None,
+           foot='NBA player props · every bet from the noon run, graded the next morning'):
     """PNG bytes for the month containing `night` (YYYY-MM-DD), with `night` as last night. final=True: a finished month
     (the 9 AM thread's earlier months): `night` is any day in it, the bar gives the month's winning and losing nights
-    and no day is called out."""
+    and no day is called out. models/league/foot: the models in the bottom row, a league tag in the header, the
+    footer (NHL above)."""
     d0 = date.fromisoformat(night)
     if final:
         d0 = d0.replace(day=calendar.monthrange(d0.year, d0.month)[1])
@@ -106,7 +110,9 @@ def render(ledger, night, path=None, final=False):
     c = Card()
 
     # header
-    c.text(M, 74, 'THE NOON LINE', 22, ACCENT, 'bold')
+    a = c.text(M, 74, 'THE NOON LINE', 22, ACCENT, 'bold')
+    if league:
+        c.text(M + c.width(a) + 14, 74, league, 22, INK2, 'bold')
     c.text(W - M, 74, 'Assumes $50 per unit', 22, MUTED, ha='right')
     a = c.text(M, 140, calendar.month_name[d0.month].upper(), 50, INK, 'bold')
     c.text(M + c.width(a) + 18, 140, str(d0.year), 50, MUTED)
@@ -175,7 +181,7 @@ def render(ledger, night, path=None, final=False):
     y = 1236
     c.fig.add_artist(plt.Line2D([M / W, 1 - M / W], [1 - (y - 34) / H] * 2, color=LINE, lw=1, transform=c.fig.transFigure))
     mw = (W - 2 * M) / 3
-    for i, (m, name) in enumerate(MODELS):
+    for i, (m, name) in enumerate(models):
         t = summary([b for b in month if (b.get('market') or 'points') == m])
         x = M + i * mw
         c.box(x, y - 17, 14, 14, COLOR[m], r=3)
@@ -185,7 +191,7 @@ def render(ledger, night, path=None, final=False):
         a = c.text(x + 24, y + 32, money(t['profit']) if t['n'] else '—', 26, WIN if t['profit'] > 0 else LOSS if t['profit'] < 0 else INK2, 'bold')
         if t['n']:
             c.text(x + 24 + c.width(a) + 12, y + 32, units(t['units']), 20, MUTED)
-    c.text(M, H - 34, 'NBA player props · every bet from the noon run, graded the next morning', 18, MUTED)
+    c.text(M, H - 34, foot, 18, MUTED)
     return c.png(path)
 
 

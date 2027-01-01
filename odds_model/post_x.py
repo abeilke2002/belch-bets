@@ -8,7 +8,8 @@ Credentials (GitHub secrets), either kind; without them nothing is posted:
     encrypted with X_TOKEN_KEY in data/live/x_token.enc (committed by the run like the rest of data/live). Setting a
     new X_REFRESH_TOKEN secret (re-authorising) takes precedence over the saved one.
   OAuth 1.0a: X_API_KEY, X_API_SECRET, X_ACCESS_TOKEN, X_ACCESS_SECRET.
-Noon: one post per model, each bet as player, side, line and sportsbook, with picks_card.py's image of the numbers and
+NHL (nhl_daily.py, right after the NBA run): a noon post of the shots bets with the same card, and a 9 AM NHL month
+card. Noon: one post per model, each bet as player, side, line and sportsbook, with picks_card.py's image of the numbers and
 reasons behind each; a model with no bets gets a short "No bets today" post saying why. (RECEIPTS, off: at 9 AM, quote
 each model's noon post with its results.) 9 AM: a thread of month cards (month_card.py): this month's calendar of
 nightly profit at $50 a unit with last night called out, then each earlier month's final card as a reply, newest first
@@ -46,7 +47,7 @@ LIMIT = 280
 SETTLED = ('win', 'loss', 'push', 'void')
 
 side = lambda b: 'O' if b['side'] == 'OVER' else 'U'
-STAT = {'points': 'pts', 'rebounds': 'reb', 'assists': 'ast'}
+STAT = {'points': 'pts', 'rebounds': 'reb', 'assists': 'ast', 'shots': 'SOG'}
 stat = lambda b: STAT.get(b.get('market') or 'points', 'pts')        # bets before markets existed are points
 units = lambda v: (lambda r: f"{'+' if r >= 0 else '-'}{abs(r):.1f}u")(round(v, 1) + 0.0)        # rounded first: no '-0.0u'
 day_label = lambda d: f"{date.fromisoformat(d):%a %b} {date.fromisoformat(d).day}"
@@ -55,6 +56,8 @@ day_label = lambda d: f"{date.fromisoformat(d):%a %b} {date.fromisoformat(d).day
 BOOK = {'DraftKings': 'DK', 'FanDuel': 'FD', 'BetMGM': 'MGM', 'Caesars': 'CZR'}
 TAGS_PICKS = '#NBA #NBAPicks #PlayerProps'                  # two or three tags, on the first post of a thread only
 TAGS_RESULTS = '#NBA #NBABets'
+TAGS_NHL_PICKS = '#NHL #NHLPicks #PlayerProps'
+TAGS_NHL_RESULTS = '#NHL #NHLBets'
 
 
 def pick_line(p):
@@ -78,20 +81,20 @@ def no_bets_reason(site, market):
     return f"best eligible edge {max(r['edge'] for r in top):+.1%}, under the 2% minimum" if top else 'every prop skipped (injury report, back-to-back)'
 
 
-def picks_posts(site, market, note=''):
+def picks_posts(site, market, note='', name=None, tags=TAGS_PICKS, reason=None):
     """One model's bets today, best edge first, one line each (no records); bets that don't fit continue in replies.
-    No bets: one post saying so, and why."""
+    No bets: one post saying so, and why. name/tags/reason: the NHL post's (nhl_picks_posts)."""
     bets = sorted([p for p in site.get('picks') or [] if market_of(p) == market], key=lambda p: -p['edge'])
-    head = f"The Noon Line · {dict(MODELS)[market]} · {day_label(site['date'])}{note}"
+    head = f"The Noon Line · {name or dict(MODELS)[market]} · {day_label(site['date'])}{note}"
     if not bets:
-        return [f"{head}\n\nNo {market} bets today: {no_bets_reason(site, market)}.\n\n{TAGS_PICKS}"]
+        return [f"{head}\n\nNo {market} bets today: {reason or no_bets_reason(site, market)}.\n\n{tags}"]
     posts, cur = [], [head, '']
     for line in map(pick_line, bets):
-        tail = ['', TAGS_PICKS] if not posts else []
+        tail = ['', tags] if not posts else []
         if len('\n'.join(cur + [line] + tail)) > LIMIT and len(cur) > (2 if not posts else 0):
             posts.append('\n'.join(cur + tail)); cur = []
         cur.append(line)
-    posts.append('\n'.join(cur + (['', TAGS_PICKS] if not posts else [])))
+    posts.append('\n'.join(cur + (['', tags] if not posts else [])))
     return posts
 
 
@@ -112,7 +115,7 @@ def xlen(text):
     return sum(1 if one(ord(ch)) else 2 for ch in text)
 
 
-def update_text(site):
+def update_text(site, title='Model update', tags=TAGS_RESULTS):
     """The 9 AM post's text, under the month card (month_card.py): last night, this month, then each earlier month and
     the season, at $50 a unit like the card. Oldest months drop first if it runs long."""
     import calendar
@@ -120,14 +123,14 @@ def update_text(site):
     led = [b for b in site_ledger_of(site) if b['date'] <= site['date'] and b.get('result') in SETTLED]
     line = lambda bets: (lambda s: f"{MC.record(s)} · {MC.money(s['profit'])} · {MC.units(s['units'])}")(MC.summary(bets))
     d, month = date.fromisoformat(site['date']), site['date'][:7]
-    head = [f"The Noon Line · Model update · {day_label(site['date'])}", '',
+    head = [f"The Noon Line · {title} · {day_label(site['date'])}", '',
             f"Last night: {line([b for b in led if b['date'] == site['date']])}",
             f"{calendar.month_name[d.month]}: {line([b for b in led if b['date'][:7] == month])}"]
     months = sorted({b['date'][:7] for b in led if b['date'][:7] < month})
     prev = [f"{calendar.month_abbr[int(m[5:])]}: {line([b for b in led if b['date'][:7] == m])}" for m in months]
     season = f"Season: {line(led)}" if prev else None
     while True:
-        body = head + ([''] + prev if prev else []) + ([season] if season else []) + ['', TAGS_RESULTS]
+        body = head + ([''] + prev if prev else []) + ([season] if season else []) + ['', tags]
         text = '\n'.join(body)
         if xlen(text) <= LIMIT or not prev:
             return text
@@ -174,7 +177,7 @@ def post_receipts(site):
     return '; '.join(out) or 'X: no receipts to post'
 
 
-def past_month_cards(site):
+def past_month_cards(site, **card):
     """[(month 'YYYY-MM', PNG or None)] for each earlier month with settled bets this season, newest first: the 9 AM
     thread's replies under this month's card."""
     import month_card as MC
@@ -182,7 +185,7 @@ def past_month_cards(site):
     out = []
     for m in sorted({b['date'][:7] for b in led}, reverse=True):
         try:
-            out.append((m, MC.render(led, m + '-01', final=True)))
+            out.append((m, MC.render(led, m + '-01', final=True, **card)))
         except Exception as e:
             print(f'X: {m} card failed ({type(e).__name__}: {e})', flush=True)
             out.append((m, None))
@@ -197,11 +200,11 @@ def month_line(site, m):
     return f"{calendar.month_name[int(m[5:])]} {m[:4]} final: {MC.record(s)} · {MC.money(s['profit'])} · {MC.units(s['units'])}"
 
 
-def month_card(site):
+def month_card(site, **card):
     """The month card PNG for the page day (last night), or None if it can't be drawn (the post goes out as text)."""
     try:
         import month_card as MC
-        return MC.render(site_ledger_of(site), site['date'])
+        return MC.render(site_ledger_of(site), site['date'], **card)
     except Exception as e:
         print(f'X: month card failed ({type(e).__name__}: {e})', flush=True)
         return None
@@ -394,7 +397,8 @@ def posted_keys():
 
 
 def post_picks(site):
-    """Noon: one post per model, bets or not (nothing on days without games or when the run failed)."""
+    """NHL (nhl_daily.py, right after the NBA run): a noon post of the shots bets with the same card, and a 9 AM NHL month
+card. Noon: one post per model, bets or not (nothing on days without games or when the run failed)."""
     if not site.get('games') or site.get('status') == 'error':
         return 'X: no games or no picks today, nothing posted'
     if site['date'] in posted_keys():                   # posted before the per-model format: don't repost the day
@@ -417,6 +421,57 @@ def post_results(site):
     if RECEIPTS and night(site):
         out.append(post_receipts(site))             # each noon post quoted with its results
     return '; '.join(out)
+
+
+
+# ---------------------------------------------------------------- NHL shots on goal (nhl_daily.py calls these)
+NHL_NAME = 'NHL Shots on Goal'
+
+
+def nhl_site(site):
+    """nhl.json with every bet tagged market 'shots', so the NBA helpers (and the cards) read it as one more model."""
+    tag = lambda L: [{**b, 'market': 'shots'} for b in L or []]
+    rec = site.get('record') or {}
+    return {**site, 'picks': tag(site.get('picks')), 'record': {**rec, 'ledger': tag(rec.get('ledger'))}}
+
+
+def nhl_no_bets_reason(site):
+    board = site.get('board') or []
+    if not board:
+        return "no shots lines posted for tonight's games"
+    return f"best edge {max(r['edge'] for r in board):+.1%}, under the 2% minimum"
+
+
+def nhl_picks_posts(site):
+    site = nhl_site(site)
+    return picks_posts(site, 'shots', name=NHL_NAME, tags=TAGS_NHL_PICKS, reason=nhl_no_bets_reason(site))
+
+
+def post_nhl_picks(site):
+    """Noon, after the NHL bets are made: one post (a thread if long) with the bets card; 'no bets' says why. Nothing on
+    days without NHL games or when the run failed; once a day."""
+    if not site.get('games') or site.get('status') == 'error':
+        return 'X: no NHL games today, nothing posted'
+    import picks_card
+    try:
+        cards = picks_card.cards(nhl_site(site), 'shots')
+    except Exception as e:
+        print(f'X: NHL picks card failed ({type(e).__name__}: {e})', flush=True)
+        cards = []
+    return post_once(f"{site['date']}:shots", nhl_picks_posts(site), image=cards)
+
+
+def post_nhl_results(site):
+    """9 AM, after last night's NHL bets are graded: the NHL month card (calendar of nights, Shots row), earlier months'
+    final cards as replies. Text if a card doesn't upload."""
+    import month_card as MC
+    site = nhl_site(site)
+    if not night(site):
+        return 'X: no settled NHL bets for that night, nothing posted'
+    past = past_month_cards(site, **MC.NHL)
+    return post_once('update:nhl:' + site['date'], [''] * (1 + len(past)), image=month_card(site, **MC.NHL),
+                     fallback=[update_text(site, NHL_NAME, TAGS_NHL_RESULTS)] + [month_line(site, m) for m, _ in past],
+                     reply_images=[png for _, png in past])
 
 
 if __name__ == '__main__':
@@ -451,6 +506,11 @@ if __name__ == '__main__':
         print(post_once('announce:' + hashlib.sha256(text.encode()).hexdigest()[:12], text) if text else 'X: no text given')
     elif '--dry-run' in sys.argv:
         print(picks_text(site), '\n=====')
+        nhl_path = DATA / 'site' / 'nhl.json'
+        if nhl_path.exists():
+            ns = json.loads(nhl_path.read_text())
+            print('\n---\n\n'.join(nhl_picks_posts(ns)), '\n=====')
+            print(update_text(nhl_site(ns), NHL_NAME, TAGS_NHL_RESULTS) if night(nhl_site(ns)) else 'NHL update: nothing settled', '\n=====')
         print(update_text(site) if night(site) else 'update: nothing settled for that night', '\n---')
         for m, _ in MODELS:
             t = receipt_text(site, m)

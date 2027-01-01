@@ -426,6 +426,12 @@ def main():
     print(msg, flush=True)
     if a.deploy and not a.dry and 'already made' not in msg:
         print(deploy())
+        try:                                            # X, once the page is live (post_x.py); never fails the run
+            import post_x
+            site = json.loads((SITE / 'nhl.json').read_text())
+            print(post_x.post_nhl_picks(site) if a.mode == 'picks' else post_x.post_nhl_results(site))
+        except Exception as e:
+            print(f'X: NHL post skipped ({type(e).__name__}: {e})')
 
 
 if __name__ == '__main__':
