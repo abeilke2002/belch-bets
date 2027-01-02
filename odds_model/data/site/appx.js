@@ -1,7 +1,7 @@
 // The Today page's app extras, loaded after its inline script (it uses that script's DATA, LATEST, DATES, show(), result(),
 // liveKey(), LIVE_STATE): tap a bet for its detail sheet, swipe left / right to change day, and the share card.
 (() => {
-  const { $, esc, sgn, pct, odds, cls, cap, short, tipET, MODEL, SPORT, marketOf, settled, book } = NL;
+  const { $, esc, sgn, pct, odds, cls, cap, short, tipET, MODEL, SPORT, marketOf, sportOf, settled, book } = NL;
   const pickFor = key => (DATA?.picks || []).find(p => liveKey(p) === key);
 
   /* ---------- sheets (the add-to-slip sheet's look; one open at a time) ---------- */
@@ -95,18 +95,18 @@
       <span class="${b.edge >= 0.02 ? 'pos' : 'muted'}">${sgn(b.edge * 100)}%</span></div>`).join('')}</div>`;
   }
 
-  // the hit chance through the game so far (0-48 minutes across, 0-100% up), from tip at the bet model's number
+  // the hit chance through the game so far (0-48 minutes across, or 60 for hockey; 0-100% up), from tip at the bet model's number
   function chanceLine(p, live) {
     if (live?.hc == null) return '';
-    const H = (live.hist || []).slice(), W = 340, h = 86, pad = 4;
+    const H = (live.hist || []).slice(), W = 340, h = 86, pad = 4, nhl = sportOf(p) === 'nhl', len = nhl ? 60 : 48, per = nhl ? 20 : 12;
     if (p.p != null) H.unshift({ t: 0, p: p.p });
-    const X = t => pad + Math.min(t, 48) / 48 * (W - 2 * pad), Y = v => 6 + (1 - v) * (h - 22);
+    const X = t => pad + Math.min(t, len) / len * (W - 2 * pad), Y = v => 6 + (1 - v) * (h - 22);
     const pts = H.map(d => `${X(d.t).toFixed(1)},${Y(d.p).toFixed(1)}`).join(' '), last = H[H.length - 1];
-    const q = [12, 24, 36].map(t => `<line class="q" x1="${X(t)}" x2="${X(t)}" y1="6" y2="${h - 16}"/><text x="${X(t)}" y="${h - 3}" text-anchor="middle">Q${t / 12 + 1}</text>`).join('');
+    const q = (nhl ? [20, 40] : [12, 24, 36]).map(t => `<line class="q" x1="${X(t)}" x2="${X(t)}" y1="6" y2="${h - 16}"/><text x="${X(t)}" y="${h - 3}" text-anchor="middle">${nhl ? 'P' : 'Q'}${t / per + 1}</text>`).join('');
     const ml = live.minsLeft != null ? `<div><b>${live.minsLeft < 0.5 ? '<1' : '~' + Math.round(live.minsLeft)}</b><span>more minutes expected</span></div>` : '';
-    return `<div class="bs-sec bs-live"><h4>Live hit chance <span>score, time left, minutes, fouls</span></h4>
+    return `<div class="bs-sec bs-live"><h4>Live hit chance <span>${nhl ? 'score, time left, ice time, shots so far' : 'score, time left, minutes, fouls'}</span></h4>
       <div class="bs-figs"><div><b>${LiveModel.shown(live.hc)}%</b><span>to hit now</span></div>${ml}
-        ${p.p != null ? `<div><b>${Math.round(p.p * 100)}%</b><span>at tip</span></div>` : ''}</div>
+        ${p.p != null ? `<div><b>${Math.round(p.p * 100)}%</b><span>${nhl ? 'at puck drop' : 'at tip'}</span></div>` : ''}</div>
       ${H.length > 1 ? `<svg class="hcline" viewBox="0 0 ${W} ${h}" role="img" aria-label="Hit chance through the game, now ${LiveModel.shown(live.hc)}%">
         ${q}<line class="mid" x1="${pad}" x2="${W - pad}" y1="${Y(0.5)}" y2="${Y(0.5)}"/><text class="ml" x="${W - pad}" y="${Y(0.5) - 3}" text-anchor="end">50%</text>
         <polyline points="${pts}"/><circle cx="${X(last.t)}" cy="${Y(last.p)}" r="4"/></svg>` : ''}</div>`;

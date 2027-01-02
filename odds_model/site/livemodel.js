@@ -1,6 +1,8 @@
 // The live hit-chance model in the browser (trained by live_model.py, trees in live_model.json, loaded only when a bet is
 // live). From an ESPN summary it rebuilds where the player stands (minutes, on the floor and for how long, fouls, score
 // margin, time gone) the same way live_states.py does for training, then gives P(the bet hits).
+// NHL shots on goal: nhl_live_model.py, trees in live_model_nhl.json; where the skater stands comes straight from ESPN's
+// live box score (ice time, shots, missed shots) and scoreboard (period, clock, score): chanceNHL().
 (function (root) {
   let MODEL = null, LOADING = null;
   const load = () => MODEL ? Promise.resolve(MODEL) : (LOADING ||= fetch('live_model.json').then(r => r.ok ? r.json() : null)
@@ -109,5 +111,33 @@
     return { p: side === 'OVER' ? over : 1 - over, mu, minsLeft };
   }
 
-  root.LiveModel = { load, chance, standing, shown, _raw: raw, _nb: nbAtLeast, _calibrate: calibrate };
+  /* ---- NHL: shots on goal ---- */
+  let NHL = null, NHL_LOADING = null;
+  const loadNHL = () => NHL ? Promise.resolve(NHL) : (NHL_LOADING ||= fetch('live_model_nhl.json').then(r => r.ok ? r.json() : null)
+    .then(m => (NHL = m)).catch(() => null));
+  const mmss = v => { const [m, s] = String(v ?? '0').split(':'); return (+m || 0) + (+s || 0) / 60; };
+  // clock: the scoreboard's {period, displayClock} (20-minute periods counting down; overtime counts as the 60th minute);
+  // margin: the skater's team minus the other; st: his box score line (timeOnIce 'mm:ss', shotsMissed)
+  function standingNHL(clock, margin, st) {
+    if (!clock?.period) return null;
+    const t = Math.min((clock.period - 1) * 20 + (20 - mmss(clock.displayClock)), 60);
+    return { t: Math.max(t, 0), margin: +margin || 0, toi: mmss(st?.timeOnIce), miss: +st?.shotsMissed || 0 };
+  }
+  // the chance an NHL shots bet hits. s: standingNHL(); soFar: shots on goal so far; prior: {mu, toi} (the bet model's)
+  async function chanceNHL(side, line, s, soFar, prior) {
+    const M = await loadNHL(), mk = M?.markets?.shots;
+    if (!mk || !s || !(prior.mu > 0) || !(prior.toi > 0)) return null;
+    const f = { t: s.t, margin: s.margin, amargin: Math.abs(s.margin), toi: s.toi, so_far: soFar, miss: s.miss, prior_mu: prior.mu,
+                prior_toi: prior.toi };
+    f.toi_pace = s.t >= 5 ? s.toi / Math.max(s.t, 1) * 60 : prior.toi;
+    f.toi_left_exp = Math.max(prior.toi * (60 - s.t) / 60, 0);
+    f.prior_rate = prior.mu / Math.max(prior.toi, 5);
+    const mu = Math.exp(raw(mk.trees, mk.features.map(k => f[k])));
+    const bins = M.alpha_bins, i = Math.max(0, Math.min(mk.alpha.length - 1, bins.findIndex((b, j) => s.t >= b && s.t < bins[j + 1])));
+    let over = nbAtLeast(mu, mk.alpha[i < 0 ? mk.alpha.length - 1 : i], Math.floor(line - soFar) + 1);
+    if (over > 0 && over < 1) over = calibrate(mk, over);
+    return { p: side === 'OVER' ? over : 1 - over, mu, minsLeft: null };
+  }
+
+  root.LiveModel = { load, chance, standing, shown, standingNHL, chanceNHL, _raw: raw, _nb: nbAtLeast, _calibrate: calibrate };
 })(window);

@@ -353,7 +353,13 @@ async function liveTick() {
       const state = e.state === 'post' ? (over ? (v > p.line ? 'win' : 'loss') : (v < p.line ? 'win' : 'loss')) : decided ? (over ? 'win' : 'loss') : 'live';
       // live: the hit-chance model (score, time left, minutes, fouls, on the floor)
       let hc = null;
-      if (state === 'live' && sportOf(p) === 'nba' && window.LiveModel && SUMS[e.id] && pl.id) try {   // the hit-chance model is basketball's
+      if (state === 'live' && sportOf(p) === 'nhl' && window.LiveModel) try {      // hockey: ice time, shots, score, clock
+        const me = ESPN_TEAM.nhl[p.team] || p.team, mine = e.comp.find(c => c.abbr === me), other = e.comp.find(c => c.abbr !== me);
+        const s = LiveModel.standingNHL(e.clock, mine && other ? +mine.score - +other.score : 0, pl.st);
+        hc = s && await LiveModel.chanceNHL(p.side, p.line, s, v, { mu: +p.proj, toi: +p.toi });
+        if (hc) hc.t = s.t;
+      } catch (err) { hc = null; }
+      if (state === 'live' && sportOf(p) === 'nba' && window.LiveModel && SUMS[e.id] && pl.id) try {   // basketball: the play-by-play
         const X = DATA.explain?.[`${marketOf(p)}:${p.PLAYER_ID}`];
         const prior = { stat: +p.proj || +p.season || p.line, min: +X?.minutes?.pred || 30 };
         const s = LiveModel.standing(SUMS[e.id], pl.id, e.clock);
